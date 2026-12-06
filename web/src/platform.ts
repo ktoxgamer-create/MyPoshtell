@@ -35,5 +35,8 @@ export const ui: UiMode = pickUi();
 /** Flips between the Android and the iOS/web look and reloads. */
 export function switchUi() {
   localStorage.setItem('mp.ui', ui === 'android' ? 'classic' : 'android');
-  location.replace(location.pathname + location.hash);
+  // Drop a ?ui= from the address so it doesn't override the new choice. Going to the same address
+  // with only a #route would not reload the page, so reload explicitly in that case.
+  if (location.search) location.replace(location.pathname + location.hash);
+  else location.reload();
 }
