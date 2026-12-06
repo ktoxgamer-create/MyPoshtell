@@ -71,6 +71,12 @@ create table if not exists app.counters (key text primary key, value bigint not 
 -- Failed sign-ins and bad gate codes, for rate limits.
 create table if not exists app.attempts (key text not null, at bigint not null);
 create index if not exists attempts_key on app.attempts(key, at);
+-- Profile pictures, kept apart so pass lists stay small. A small JPEG/PNG/WebP as a data: URL.
+create table if not exists app.avatars (
+  user_id bigint primary key references app.users(id) on delete cascade,
+  image text not null,
+  updated_at bigint not null
+);
 
 -- Changes since the first version (each safe to run again).
 alter table app.users add column if not exists parent_phone text;
@@ -90,6 +96,7 @@ alter table app.movements enable row level security;
 alter table app.settings enable row level security;
 alter table app.counters enable row level security;
 alter table app.attempts enable row level security;
+alter table app.avatars enable row level security;
 revoke all on schema app from public;
 do $$
 begin
@@ -224,7 +231,8 @@ $$;
 create or replace function app.me_json(u app.users) returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object('id', u.id, 'name', u.name, 'username', u.username, 'role', u.role, 'unit', u.unit,
-                            'mustChangePassword', u.must_change_password)
+                            'mustChangePassword', u.must_change_password,
+                            'avatar', (select a.image from app.avatars a where a.user_id = u.id))
 $$;
 
 create or replace function app.user_json(u app.users) returns jsonb
@@ -432,6 +440,27 @@ begin
   return jsonb_build_object('user', app.me_json(me));
 end $$;
 
+-- Sets the signed-in person's profile picture, or removes it when image is null.
+create or replace function app.r_avatar(me app.users, body jsonb, t bigint) returns jsonb
+language plpgsql set search_path = '' as $$
+declare img text;
+begin
+  if not (body ? 'image') then perform app.fail(400, 'Choose a picture.'); end if;
+  if jsonb_typeof(body -> 'image') = 'null' then
+    delete from app.avatars where user_id = me.id;
+  else
+    if jsonb_typeof(body -> 'image') <> 'string' then perform app.fail(400, 'Choose a picture.'); end if;
+    img := body ->> 'image';
+    if length(img) > 300000 then perform app.fail(400, 'That picture is too large.'); end if;
+    if img !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$' then
+      perform app.fail(400, 'That file isn''t a picture the app can use.');
+    end if;
+    insert into app.avatars (user_id, image, updated_at) values (me.id, img, t)
+    on conflict (user_id) do update set image = excluded.image, updated_at = excluded.updated_at;
+  end if;
+  return jsonb_build_object('user', app.me_json(me));
+end $$;
+
 -- ---------------------------------------------------------------- routes: residents
 
 create or replace function app.r_create_pass(me app.users, body jsonb, t bigint) returns jsonb
@@ -513,7 +542,9 @@ begin
     perform app.fail(409, app.unusable_message(p.status));
   end if;
   perform app.add_movement(p, dir, t, me.id, null);
-  return jsonb_build_object('direction', dir, 'pass', app.pass_json(p));
+  -- The resident's photo, so the guard can check it is really them.
+  return jsonb_build_object('direction', dir, 'pass', app.pass_json(p),
+                            'avatar', (select a.image from app.avatars a where a.user_id = p.user_id));
 end $$;
 
 create or replace function app.r_activity(t bigint) returns jsonb
@@ -681,6 +712,7 @@ begin
   if me.id is null then perform app.fail(401, 'Please sign in.'); end if;
   if path = '/auth/me' and method = 'GET' then return jsonb_build_object('user', app.me_json(me)); end if;
   if path = '/auth/password' and method = 'POST' then return app.r_password(me, body, token); end if;
+  if path = '/auth/avatar' and method = 'POST' then return app.r_avatar(me, body, t); end if;
 
   m := regexp_match(path, '^/(passes|admin|gate)(/.*)?$');
   if m is null then perform app.fail(404, 'Not found'); end if;

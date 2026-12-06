@@ -1,6 +1,6 @@
 {
   "name": "myposhtell",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Gate pass app for a gated community: residents request passes, the office approves, the gate scans a QR on every exit and return. Web app on GitHub Pages, Android app, Supabase backend.",
   "type": "module",

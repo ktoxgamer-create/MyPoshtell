@@ -1,7 +1,8 @@
 import { LogOut, RefreshCw } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useSession } from '../session.tsx';
+import { Avatar, ProfilePhotoSheet } from './Avatar.tsx';
 import { UiSwitchIcon } from './UiSwitch.tsx';
 
 interface Props {
@@ -9,12 +10,13 @@ interface Props {
   onRefresh?: () => void;
   refreshing?: boolean;
   extra?: ReactNode;
-  /** Show the signed-in person's initial in a circle. */
+  /** Show the signed-in person's photo (or initial), which opens their profile photo settings. */
   avatar?: boolean;
 }
 
 export function Header({ subtitle, onRefresh, refreshing, extra, avatar }: Props) {
   const { signOut, user } = useSession();
+  const [photo, setPhoto] = useState(false);
   return (
     <header className="topbar">
       <div>
@@ -26,9 +28,9 @@ export function Header({ subtitle, onRefresh, refreshing, extra, avatar }: Props
       <div className="top-actions">
         {extra}
         {avatar && (
-          <span className="avatar header-avatar" title={user.name}>
-            {user.name.slice(0, 1).toUpperCase()}
-          </span>
+          <button type="button" className="avatar-btn" onClick={() => setPhoto(true)} aria-label="Profile photo" title={user.name}>
+            <Avatar name={user.name} src={user.avatar} className="avatar header-avatar" />
+          </button>
         )}
         <UiSwitchIcon />
         {onRefresh && (
@@ -41,6 +43,7 @@ export function Header({ subtitle, onRefresh, refreshing, extra, avatar }: Props
           <span>Sign out</span>
         </button>
       </div>
+      {photo && <ProfilePhotoSheet onClose={() => setPhoto(false)} />}
     </header>
   );
 }

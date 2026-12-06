@@ -20,6 +20,8 @@ export interface Me {
   role: Role;
   unit: string | null;
   mustChangePassword: boolean;
+  /** Profile picture as a data: URL, or null. */
+  avatar: string | null;
 }
 
 export interface Person {
@@ -101,6 +103,8 @@ export interface AdminSummary {
 export interface ScanResult {
   pass: Pass;
   direction: 'out' | 'in';
+  /** The resident's profile picture, if they added one. */
+  avatar: string | null;
 }
 
 export interface NewPassInput {

@@ -1,14 +1,17 @@
 // The Android app's resident screens: orange, Poppins, bottom navigation.
 
 import {
+  ArrowLeft,
   BedDouble,
   Building2,
   Bus,
-  ChevronLeft,
+  Camera,
   ClipboardList,
   CreditCard,
   GraduationCap,
   House,
+  ImagePlus,
+  LoaderCircle,
   LogIn,
   LogOut,
   MessageSquareWarning,
@@ -18,6 +21,7 @@ import {
   Sparkles,
   Stethoscope,
   TrainFront,
+  Trash2,
   UserRound,
   UsersRound,
   type LucideIcon,
@@ -26,15 +30,16 @@ import { useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { passType } from '../../../../shared/rules.ts';
 import type { Pass, PassTypeId } from '../../../../shared/types.ts';
+import { Avatar, useProfilePhoto } from '../../components/Avatar.tsx';
 import { PassQrSheet } from '../../components/PassQrSheet.tsx';
 import { shownStatus, type ShownStatus } from '../../components/PassCard.tsx';
 import { ConfirmButton, ErrorBanner } from '../../components/ui.tsx';
 import { UiSwitchLink } from '../../components/UiSwitch.tsx';
 import { useSession } from '../../session.tsx';
 import { activePasses } from '../resident/MyPasses.tsx';
-import { NewPass } from '../resident/NewPass.tsx';
 import { usePassActions } from '../resident/passActions.ts';
 import { useResident, useResidentData, type ResidentOutlet } from '../resident/ResidentLayout.tsx';
+import { AndroidNewPass } from './AndroidNewPass.tsx';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -71,10 +76,12 @@ const FILTERS: { id: Filter; label: string }[] = [
 
 export function AndroidResidentLayout() {
   const data = useResidentData();
+  // The request form fills the screen, with its own Back arrow.
+  const form = useLocation().pathname === '/new';
   return (
-    <div className="a-app">
+    <div className={`a-app${form ? ' a-app-form' : ''}`}>
       <Outlet context={data satisfies ResidentOutlet} />
-      <BottomNav />
+      {!form && <BottomNav />}
     </div>
   );
 }
@@ -98,7 +105,7 @@ function BottomNav() {
             `a-nav-item${isActive || (to === '/' && ['/complaints', '/visitors', '/new'].includes(pathname)) ? ' active' : ''}`
           }
         >
-          <Icon size={26} strokeWidth={2} />
+          <Icon size={21} strokeWidth={2} />
           <span>{label}</span>
         </NavLink>
       ))}
@@ -182,7 +189,7 @@ export function AndroidRequests() {
       </main>
 
       <Link to="/new" className="a-fab">
-        <Plus size={26} strokeWidth={2.2} /> New Request
+        <Plus size={20} strokeWidth={2.4} /> New Request
       </Link>
 
       {showing && <PassQrSheet pass={showing} onClose={() => setShowing(null)} onScanned={scanned} />}
@@ -197,7 +204,7 @@ function AndroidPassCard({ pass, now, children }: { pass: Pass; now: number; chi
     <article className={`a-card a-card-${status}`}>
       <div className="a-card-top">
         <span className="a-icon">
-          <Icon size={26} strokeWidth={2} />
+          <Icon size={22} strokeWidth={2} />
         </span>
         <div className="a-card-title">
           <small>Reason</small>
@@ -211,7 +218,7 @@ function AndroidPassCard({ pass, now, children }: { pass: Pass; now: number; chi
       <div className="a-times">
         <div className="a-time">
           <span className="a-time-icon">
-            <LogOut size={22} strokeWidth={2} />
+            <LogOut size={19} strokeWidth={2} />
           </span>
           <div>
             <small>Out date &amp; time</small>
@@ -220,7 +227,7 @@ function AndroidPassCard({ pass, now, children }: { pass: Pass; now: number; chi
         </div>
         <div className={`a-time${pass.status === 'out' && now > pass.returnBy ? ' late' : ''}`}>
           <span className="a-time-icon">
-            <LogIn size={22} strokeWidth={2} />
+            <LogIn size={19} strokeWidth={2} />
           </span>
           <div>
             <small>Return date &amp; time</small>
@@ -239,12 +246,12 @@ export function AndroidNewRequest() {
     <>
       <header className="a-header a-header-back">
         <button type="button" className="a-back" onClick={() => navigate('/')} aria-label="Back">
-          <ChevronLeft size={28} />
+          <ArrowLeft size={24} strokeWidth={2} />
         </button>
-        <h1>New Request</h1>
+        <h1>Apply Gate Pass</h1>
       </header>
-      <main className="a-list a-form">
-        <NewPass />
+      <main>
+        <AndroidNewPass />
       </main>
     </>
   );
@@ -284,7 +291,8 @@ export const comingSoon = {
 };
 
 export function AndroidProfile() {
-  const { user, signOut } = useSession();
+  const { signOut } = useSession();
+  const { user, busy, fileInput, choose, remove } = useProfilePhoto();
   return (
     <>
       <header className="a-header">
@@ -292,12 +300,26 @@ export function AndroidProfile() {
       </header>
       <main className="a-list">
         <div className="a-card a-profile">
-          <span className="a-avatar">{user.name.slice(0, 1).toUpperCase()}</span>
+          <button type="button" className="a-avatar-btn" onClick={choose} disabled={busy} aria-label="Choose a profile photo">
+            <Avatar name={user.name} src={user.avatar} className="a-avatar" />
+            <span className="a-avatar-badge">{busy ? <LoaderCircle size={16} className="spin" /> : <Camera size={16} />}</span>
+          </button>
           <h2>{user.name}</h2>
           <p>
             {user.username}
             {user.unit && ` · ${user.unit}`}
           </p>
+          <div className="a-photo-actions">
+            <button type="button" className="a-link a-link-accent" onClick={choose} disabled={busy}>
+              <ImagePlus size={17} /> {user.avatar ? 'Change photo' : 'Add a photo'}
+            </button>
+            {user.avatar && (
+              <button type="button" className="a-link" onClick={remove} disabled={busy}>
+                <Trash2 size={17} /> Remove
+              </button>
+            )}
+          </div>
+          {fileInput}
         </div>
         <UiSwitchLink className="a-btn a-btn-soft" />
         <button type="button" className="a-btn a-btn-outline" onClick={() => void signOut()}>

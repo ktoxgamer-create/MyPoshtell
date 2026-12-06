@@ -198,10 +198,11 @@ function OutcomeBanner({ outcome, onClose }: { outcome: Outcome; onClose: () => 
       </button>
     );
   }
-  const { direction, pass } = outcome.result;
+  const { direction, pass, avatar } = outcome.result;
   const late = direction === 'in' && !!pass.actualInAt && pass.actualInAt > pass.returnBy;
   return (
     <button type="button" className={`gate-flash ${direction}`} role="alert" onClick={onClose}>
+      {avatar && <img className="gate-flash-photo" src={avatar} alt={`Photo of ${pass.resident.name}`} />}
       <span className="gate-flash-icon">{direction === 'out' ? <ArrowUpRight size={34} /> : <ArrowDownLeft size={34} />}</span>
       <div>
         <strong>

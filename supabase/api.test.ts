@@ -305,6 +305,41 @@ describe('passes', () => {
   });
 });
 
+describe('profile picture', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+  test('set, shown to the gate on a scan, and removed', async () => {
+    const res = await signedIn('res');
+    assert.equal((await res.req('GET', '/auth/me')).body.user.avatar, null);
+
+    const set = await res.req('POST', '/auth/avatar', { image: PNG });
+    assert.equal(set.status, 200, JSON.stringify(set.body));
+    assert.equal(set.body.user.avatar, PNG);
+    assert.equal((await res.req('GET', '/auth/me')).body.user.avatar, PNG);
+
+    const pass = await requestAndApprove(res);
+    assert.equal('avatar' in pass.resident, false, 'pass lists do not carry the picture');
+    clock += 10 * 60_000;
+    const out = await scan((await res.req('GET', `/passes/${pass.id}/code`)).body.qr);
+    assert.equal(out.body.avatar, PNG);
+
+    const removed = await res.req('POST', '/auth/avatar', { image: null });
+    assert.equal(removed.body.user.avatar, null);
+    assert.equal((await res.req('GET', '/auth/me')).body.user.avatar, null);
+  });
+
+  test('only small images are accepted', async () => {
+    const res = await signedIn('res2');
+    for (const image of ['data:image/svg+xml;base64,PHN2Zz4=', 'https://example.com/a.png', 'data:image/png;base64,<script>', 42]) {
+      const r = await res.req('POST', '/auth/avatar', { image });
+      assert.equal(r.status, 400, String(image));
+    }
+    const big = 'data:image/jpeg;base64,' + 'A'.repeat(300_000);
+    assert.match((await res.req('POST', '/auth/avatar', { image: big })).body.error, /too large/);
+    assert.equal((await call('POST', '/auth/avatar', { image: PNG })).status, 401);
+  });
+});
+
 describe('admin', () => {
   test('reject, manual out/in and summary', async () => {
     const res = await signedIn('res');
