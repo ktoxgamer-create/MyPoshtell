@@ -217,6 +217,34 @@ describe('passes', () => {
     assert.equal(night.status, 200);
   });
 
+  test('new pass types follow their own limits', async () => {
+    const res = await signedIn('res');
+    const base = { destination: 'X', purpose: 'Y', outAt: clock + H };
+    const medical = await res.req('POST', '/passes', { ...base, type: 'medical', returnBy: clock + H + 5 * 24 * H });
+    assert.equal(medical.status, 200, JSON.stringify(medical.body));
+    await res.req('POST', `/passes/${medical.body.pass.id}/cancel`, {});
+    const tooLong = await res.req('POST', '/passes', { ...base, type: 'academic', returnBy: clock + H + 8 * 24 * H });
+    assert.equal(tooLong.body.error, 'An Academic Pass can be at most 7d.');
+    const outAt = Date.UTC(2026, 11, 5, 16, 30); // 22:00 IST
+    const commuter = await res.req('POST', '/passes', { ...base, type: 'commuter', outAt, returnBy: outAt + 3 * H });
+    assert.match(commuter.body.error, /Regular Commuter Pass must end the same day/);
+  });
+
+  test('emergency contact: entered on the pass, else the parent on file', async () => {
+    const admin = await signedIn('admin');
+    const patched = await admin.req('PATCH', `/admin/users/${ids.res}`, { parentPhone: ' 98450  00000 ' });
+    assert.equal(patched.body.user.parentPhone, '98450 00000');
+    const res = await signedIn('res');
+    const body = { type: 'day_out', destination: 'X', purpose: 'Y', outAt: clock + H, returnBy: clock + 2 * H };
+    const plain = await res.req('POST', '/passes', body);
+    assert.equal(plain.body.pass.emergencyContact, null);
+    assert.equal(plain.body.pass.resident.parentPhone, '98450 00000');
+    await res.req('POST', `/passes/${plain.body.pass.id}/cancel`, {});
+    const withContact = await res.req('POST', '/passes', { ...body, emergencyContact: '99000 11111' });
+    assert.equal(withContact.body.pass.emergencyContact, '99000 11111');
+    await admin.req('PATCH', `/admin/users/${ids.res}`, { parentPhone: null });
+  });
+
   test('bad input is refused with a clear message', async () => {
     const res = await signedIn('res');
     const ok = { type: 'day_out', destination: 'X', purpose: 'Y', outAt: clock + H, returnBy: clock + 2 * H };

@@ -11,6 +11,7 @@ import { Gate } from './pages/Gate.tsx';
 import { Login } from './pages/Login.tsx';
 import { MyPasses } from './pages/resident/MyPasses.tsx';
 import { NewPass } from './pages/resident/NewPass.tsx';
+import { ResidentHome } from './pages/resident/ResidentHome.tsx';
 import { ResidentLayout } from './pages/resident/ResidentLayout.tsx';
 import { SetPassword } from './pages/SetPassword.tsx';
 import { authToken, setAuthToken, ui } from './platform.ts';
@@ -105,7 +106,8 @@ function RoleRoutes({ role }: { role: Role }) {
       return (
         <Routes>
           <Route element={<ResidentLayout />}>
-            <Route index element={<MyPasses />} />
+            <Route index element={<ResidentHome />} />
+            <Route path="passes" element={<MyPasses />} />
             <Route path="new" element={<NewPass />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

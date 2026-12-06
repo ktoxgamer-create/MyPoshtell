@@ -83,6 +83,15 @@ export function PassCard({ pass, now, showResident, children }: Props) {
           )}
         </p>
       )}
+      {showResident && (pass.emergencyContact || r.parentPhone) && (
+        <p className="pass-emergency">
+          Emergency:{' '}
+          <a className="phone" href={`tel:${(pass.emergencyContact ?? r.parentPhone ?? '').replace(/\s/g, '')}`}>
+            {pass.emergencyContact ?? r.parentPhone}
+          </a>
+          {!pass.emergencyContact && <span className="unit"> (parent)</span>}
+        </p>
+      )}
 
       <p className="pass-where">
         <MapPin size={20} strokeWidth={1.7} className="pin" />

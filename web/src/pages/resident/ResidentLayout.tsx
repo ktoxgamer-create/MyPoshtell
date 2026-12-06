@@ -1,5 +1,5 @@
 import { ClipboardList, Plus } from 'lucide-react';
-import { Outlet, useOutletContext } from 'react-router';
+import { Outlet, useLocation, useOutletContext } from 'react-router';
 import type { Pass } from '../../../../shared/types.ts';
 import { Header } from '../../components/Header.tsx';
 import { Tabs } from '../../components/Tabs.tsx';
@@ -25,15 +25,18 @@ export function useResidentData(): ResidentOutlet {
 /** iOS and web: the tan design. */
 export function ResidentLayout() {
   const data = useResidentData();
+  const { pathname } = useLocation();
   return (
     <div className="page">
-      <Header subtitle="Gate Pass" onRefresh={() => void data.reload()} refreshing={data.loading} />
-      <Tabs
-        items={[
-          { to: '/', label: 'My Passes', icon: ClipboardList, end: true },
-          { to: '/new', label: 'New Pass', icon: Plus },
-        ]}
-      />
+      <Header subtitle="Gate Pass" avatar onRefresh={() => void data.reload()} refreshing={data.loading} />
+      {pathname !== '/' && (
+        <Tabs
+          items={[
+            { to: '/passes', label: 'My Passes', icon: ClipboardList },
+            { to: '/new', label: 'New Pass', icon: Plus },
+          ]}
+        />
+      )}
       <main className="stack">
         <Outlet context={data satisfies ResidentOutlet} />
       </main>

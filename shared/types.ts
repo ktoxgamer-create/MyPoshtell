@@ -2,7 +2,7 @@
 
 export type Role = 'resident' | 'admin' | 'gate';
 
-export type PassTypeId = 'day_out' | 'night_out' | 'leave';
+export type PassTypeId = 'day_out' | 'night_out' | 'leave' | 'medical' | 'academic' | 'commuter';
 
 export type PassStatus =
   | 'pending' // waiting for the office
@@ -27,6 +27,7 @@ export interface Person {
   name: string;
   unit: string | null;
   phone: string | null;
+  parentPhone: string | null;
 }
 
 export interface Pass {
@@ -41,6 +42,8 @@ export interface Pass {
   actualOutAt: number | null;
   actualInAt: number | null;
   remarks: string | null;
+  /** As entered on the request; when empty, the resident's parentPhone is the contact. */
+  emergencyContact: string | null;
   decidedAt: number | null;
   decidedBy: string | null;
   createdAt: number;
@@ -68,6 +71,7 @@ export interface UserRecord {
   role: Role;
   unit: string | null;
   phone: string | null;
+  parentPhone: string | null;
   active: boolean;
   mustChangePassword: boolean;
   createdAt: number;
@@ -105,4 +109,5 @@ export interface NewPassInput {
   purpose: string;
   outAt: number;
   returnBy: number;
+  emergencyContact?: string;
 }

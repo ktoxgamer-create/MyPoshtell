@@ -146,6 +146,7 @@ function AddPerson({ onCancel, onAdded }: { onCancel: () => void; onAdded: (user
   const [usernameTouched, setUsernameTouched] = useState(false);
   const [unit, setUnit] = useState('');
   const [phone, setPhone] = useState('');
+  const [parentPhone, setParentPhone] = useState('');
   const [password, setPassword] = useState(makePassword);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -161,6 +162,7 @@ function AddPerson({ onCancel, onAdded }: { onCancel: () => void; onAdded: (user
         username,
         unit: role === 'resident' ? unit : undefined,
         phone,
+        parentPhone: role === 'resident' ? parentPhone : undefined,
         password,
       });
       onAdded(res.user, password);
@@ -224,6 +226,12 @@ function AddPerson({ onCancel, onAdded }: { onCancel: () => void; onAdded: (user
           <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" />
         </label>
       )}
+      {role === 'resident' && (
+        <label className="field">
+          <span>Parent's mobile (optional)</span>
+          <input className="input" value={parentPhone} onChange={(e) => setParentPhone(e.target.value)} inputMode="tel" />
+        </label>
+      )}
       <label className="field">
         <span>{role === 'gate' ? 'Password for the gate device' : 'Temporary password'}</span>
         <div className="input-with-btn">
@@ -264,6 +272,7 @@ function PersonRow({
   const [name, setName] = useState(user.name);
   const [unit, setUnit] = useState(user.unit ?? '');
   const [phone, setPhone] = useState(user.phone ?? '');
+  const [parentPhone, setParentPhone] = useState(user.parentPhone ?? '');
   const [busy, setBusy] = useState(false);
 
   async function update(body: Record<string, unknown>, message: string) {
@@ -276,7 +285,7 @@ function PersonRow({
     e.preventDefault();
     setBusy(true);
     try {
-      await update({ name, unit, phone }, 'Saved.');
+      await update(user.role === 'resident' ? { name, unit, phone, parentPhone } : { name, phone }, 'Saved.');
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {
@@ -313,6 +322,12 @@ function PersonRow({
             <label className="field">
               <span>Phone</span>
               <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" />
+            </label>
+          )}
+          {user.role === 'resident' && (
+            <label className="field">
+              <span>Parent's mobile</span>
+              <input className="input" value={parentPhone} onChange={(e) => setParentPhone(e.target.value)} inputMode="tel" />
             </label>
           )}
           <button className="btn btn-primary" disabled={busy}>

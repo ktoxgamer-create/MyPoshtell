@@ -107,7 +107,9 @@ function ensureReleaseKey() {
 if (!debug) ensureReleaseKey();
 run('npx', ['vite', 'build']);
 run('npx', ['cap', 'sync', 'android']);
-run(win ? 'gradlew.bat' : './gradlew', [debug ? 'assembleDebug' : 'assembleRelease', '--console=plain'], path.join(root, 'android'));
+// Full path: some Windows setups don't run programs from the current folder by name.
+const gradlew = path.join(root, 'android', win ? 'gradlew.bat' : 'gradlew');
+run(win ? `"${gradlew}"` : gradlew, [debug ? 'assembleDebug' : 'assembleRelease', '--console=plain'], path.join(root, 'android'));
 
 const variant = debug ? 'debug' : 'release';
 const apk = path.join(root, 'android', 'app', 'build', 'outputs', 'apk', variant, `app-${variant}.apk`);

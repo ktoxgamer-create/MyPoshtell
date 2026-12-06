@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ClipboardList,
   CreditCard,
+  GraduationCap,
   House,
   LogIn,
   LogOut,
@@ -15,6 +16,8 @@ import {
   Plus,
   QrCode,
   Sparkles,
+  Stethoscope,
+  TrainFront,
   UserRound,
   UsersRound,
   type LucideIcon,
@@ -42,7 +45,14 @@ function formatShort(ms: number): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${String(d.getFullYear() % 100).padStart(2, '0')} | ${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
-const TYPE_ICON: Record<PassTypeId, LucideIcon> = { day_out: Bus, night_out: MoonStar, leave: House };
+const TYPE_ICON: Record<PassTypeId, LucideIcon> = {
+  day_out: Bus,
+  night_out: MoonStar,
+  leave: House,
+  medical: Stethoscope,
+  academic: GraduationCap,
+  commuter: TrainFront,
+};
 
 const PILL: Record<ShownStatus, string> = {
   pending: 'Pending',
