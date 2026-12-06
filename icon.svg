@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4E4E4"/>
+    </linearGradient>
+  </defs>
+  <rect id="tile" width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g id="art" transform="translate(0 -16)">
+    <g fill="none" stroke="#161616" stroke-width="7" stroke-linecap="butt" stroke-linejoin="miter">
+      <path d="M166 232 L256 146 L346 232"/>
+      <path d="M188 211 V316 M324 211 V316"/>
+      <path d="M210 250 L256 205 L302 250"/>
+      <path d="M223 237 V316 M289 237 V316"/>
+      <path d="M247 226 V316 M265 226 V316"/>
+      <path d="M176 316 H336"/>
+    </g>
+    <text x="260.5" y="382" text-anchor="middle" font-family="Poppins, 'Segoe UI', sans-serif" font-weight="500" font-size="39" letter-spacing="9" fill="#161616">MY POSHTELL</text>
+  </g>
+</svg>
