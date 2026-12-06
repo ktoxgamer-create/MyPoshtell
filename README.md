@@ -45,6 +45,6 @@ or use the switch button in the app.
 
 ## Publish
 
-- **Web:** `npm run build`, then push `web/dist` to the `gh-pages` branch.
+- **Web:** `npm run deploy` builds the app and publishes it to the `gh-pages` branch (GitHub Pages).
 - **Android:** `npm run apk`. It needs Java 17+ and the Android SDK.
 - **Icons:** `npm run icons` renders `web/public/icon.svg` into every web and Android size.

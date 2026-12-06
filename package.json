@@ -14,7 +14,8 @@
     "test": "node --test \"supabase/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "icons": "node scripts/make-icons.ts",
-    "apk": "node scripts/build-apk.ts"
+    "apk": "node scripts/build-apk.ts",
+    "deploy": "node scripts/deploy-pages.ts"
   },
   "dependencies": {
     "@capacitor/android": "^9.1.0",
