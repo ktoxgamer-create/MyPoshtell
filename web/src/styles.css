@@ -1936,3 +1936,13 @@ button.gate-flash {
   align-items: center;
   gap: 6px;
 }
+
+/* ---- Version line ---- */
+.app-version,
+.a-version {
+  margin: 4px 0 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  text-align: center;
+  opacity: 0.75;
+}

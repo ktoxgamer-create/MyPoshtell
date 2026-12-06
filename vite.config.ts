@@ -1,9 +1,11 @@
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 const root = import.meta.dirname;
+const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string };
 
 /**
  * `npm run dev` without a Supabase address: answer POST /rest/v1/rpc/api from a local copy of the
@@ -49,6 +51,7 @@ export default defineConfig({
   // Relative asset paths: the same build works on GitHub Pages (/MyPoshtell/) and inside the Android app.
   base: './',
   plugins: [react(), localBackend()],
+  define: { __APP_VERSION__: JSON.stringify(version) },
   server: { port: 3000, host: true },
   build: {
     outDir: 'dist',

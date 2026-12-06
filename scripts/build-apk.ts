@@ -1,10 +1,16 @@
-// npm run apk   Builds the Android app into dist-apk/MyPoshtell.apk.
+// npm run apk             Builds the release app: dist-apk/MyPoshtell-v<version>.apk
+// npm run apk -- --debug  Builds a debug app instead (debuggable, signed with the shared debug key).
+//
+// Release builds are signed with a private key. The first release build creates one in
+// ~/.myposhtell/ and records it in ~/.gradle/gradle.properties. Back that key up: updates to the app
+// must be signed with the same key, or phones refuse to install them over the old version.
 //
 // Needs Java 17+ and the Android SDK. It looks for them in JAVA_HOME / ANDROID_HOME first, then in
 // the folders where they are usually installed (including Android Studio's bundled Java).
 // The app talks to the Supabase project named in .env.production.
 
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -54,6 +60,9 @@ if (!sdk) {
 }
 console.log(`Java:        ${javaHome}\nAndroid SDK: ${sdk}`);
 
+const debug = process.argv.includes('--debug');
+const version = (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }).version;
+
 const env = {
   ...process.env,
   JAVA_HOME: javaHome,
@@ -62,12 +71,48 @@ const env = {
 };
 const run = (cmd: string, args: string[], cwd = root) => execFileSync(cmd, args, { cwd, env, stdio: 'inherit', shell: win });
 
+/** Makes the private release key on first use and tells Gradle where it is. */
+function ensureReleaseKey() {
+  const gradleProps = path.join(os.homedir(), '.gradle', 'gradle.properties');
+  const existing = fs.existsSync(gradleProps) ? fs.readFileSync(gradleProps, 'utf8') : '';
+  if (/^MYPOSHTELL_RELEASE_STORE_FILE=/m.test(existing)) return;
+
+  const keyDir = path.join(os.homedir(), '.myposhtell');
+  const keystore = path.join(keyDir, 'myposhtell-release.jks');
+  if (fs.existsSync(keystore)) {
+    throw new Error(`${keystore} exists but is not listed in ${gradleProps}. Add its MYPOSHTELL_RELEASE_* settings there.`);
+  }
+  fs.mkdirSync(keyDir, { recursive: true });
+  const password = randomBytes(18).toString('base64url');
+  execFileSync(
+    path.join(javaHome!, 'bin', win ? 'keytool.exe' : 'keytool'),
+    ['-genkeypair', '-keystore', keystore, '-storetype', 'PKCS12', '-alias', 'myposhtell', '-keyalg', 'RSA', '-keysize', '4096',
+     '-validity', '10000', '-storepass', password, '-keypass', password, '-dname', 'CN=MyPoshtell'],
+    { stdio: 'inherit' },
+  );
+  fs.mkdirSync(path.dirname(gradleProps), { recursive: true });
+  const lines = [
+    '',
+    '# MyPoshtell release signing key (made by scripts/build-apk.ts). Back up the .jks file and these lines.',
+    `MYPOSHTELL_RELEASE_STORE_FILE=${keystore.replaceAll('\\', '/')}`,
+    `MYPOSHTELL_RELEASE_STORE_PASSWORD=${password}`,
+    'MYPOSHTELL_RELEASE_KEY_ALIAS=myposhtell',
+    `MYPOSHTELL_RELEASE_KEY_PASSWORD=${password}`,
+    '',
+  ];
+  fs.appendFileSync(gradleProps, lines.join('\n'));
+  console.log(`\nCreated a release signing key: ${keystore}\nIts passwords are in ${gradleProps}. Back up both.\n`);
+}
+
+if (!debug) ensureReleaseKey();
 run('npx', ['vite', 'build']);
 run('npx', ['cap', 'sync', 'android']);
-run(win ? 'gradlew.bat' : './gradlew', ['assembleDebug', '--console=plain'], path.join(root, 'android'));
+run(win ? 'gradlew.bat' : './gradlew', [debug ? 'assembleDebug' : 'assembleRelease', '--console=plain'], path.join(root, 'android'));
 
-const apk = path.join(root, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+const variant = debug ? 'debug' : 'release';
+const apk = path.join(root, 'android', 'app', 'build', 'outputs', 'apk', variant, `app-${variant}.apk`);
 const outDir = path.join(root, 'dist-apk');
+const outFile = path.join(outDir, `MyPoshtell-v${version}${debug ? '-debug' : ''}.apk`);
 fs.mkdirSync(outDir, { recursive: true });
-fs.copyFileSync(apk, path.join(outDir, 'MyPoshtell.apk'));
-console.log(`\nDone: ${path.join(outDir, 'MyPoshtell.apk')} (${(fs.statSync(apk).size / 1e6).toFixed(1)} MB)`);
+fs.copyFileSync(apk, outFile);
+console.log(`\nDone: ${outFile} (${(fs.statSync(apk).size / 1e6).toFixed(1)} MB)`);

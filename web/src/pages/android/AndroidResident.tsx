@@ -293,6 +293,7 @@ export function AndroidProfile() {
         <button type="button" className="a-btn a-btn-outline" onClick={() => void signOut()}>
           <LogOut size={20} /> Sign out
         </button>
+        <p className="a-version">MyPoshtell v{__APP_VERSION__}</p>
       </main>
     </>
   );

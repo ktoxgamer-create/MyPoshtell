@@ -1,4 +1,14 @@
+import groovy.json.JsonSlurper
+
 apply plugin: 'com.android.application'
+
+// The version comes from package.json: "1.2.3" becomes versionName 1.2.3 and versionCode 10203.
+def appVersion = new JsonSlurper().parse(file('../../package.json')).version as String
+def versionParts = appVersion.tokenize('.').collect { (it.replaceAll(/[^0-9].*$/, '') ?: '0') as int }
+
+// Release builds are signed with a private key kept outside the repo. Its location and passwords
+// go in ~/.gradle/gradle.properties (scripts/build-apk.ts sets this up on first use).
+def releaseKey = project.findProperty('MYPOSHTELL_RELEASE_STORE_FILE')
 
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
@@ -13,9 +23,8 @@ android {
     defaultConfig {
         applicationId "com.myposhtell.gatepass"
         minSdkVersion rootProject.ext.minSdkVersion
-        // CI builds count up so each new APK installs over the last one.
-        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
-        versionName "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        versionCode versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -23,8 +32,7 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    // A fixed debug key (committed on purpose) so every build, local or CI, is signed the same way
-    // and updates install over each other. For a Play Store release, make a private release key.
+    // Debug builds use a fixed key (committed on purpose) so they install over each other.
     signingConfigs {
         debug {
             storeFile file('debug.keystore')
@@ -32,11 +40,20 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        if (releaseKey) {
+            release {
+                storeFile file(releaseKey)
+                storePassword project.property('MYPOSHTELL_RELEASE_STORE_PASSWORD')
+                keyAlias project.property('MYPOSHTELL_RELEASE_KEY_ALIAS')
+                keyPassword project.property('MYPOSHTELL_RELEASE_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (releaseKey) signingConfig signingConfigs.release
         }
     }
 }

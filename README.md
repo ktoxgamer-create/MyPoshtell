@@ -4,7 +4,7 @@ Gate passes for a gated community. Residents request a pass, the office approves
 scans the resident's QR code at the gate on the way out and back in.
 
 - **Web app:** https://ktoxgamer-create.github.io/MyPoshtell/ (GitHub Pages)
-- **Android app:** `npm run apk` builds `dist-apk/MyPoshtell.apk`
+- **Android app:** download the APK from the repo's [Releases](https://github.com/ktoxgamer-create/MyPoshtell/releases)
 - **Backend:** Supabase. All data and rules live in Postgres ([supabase/schema.sql](supabase/schema.sql)).
 
 Accounts: residents, the office (admin) and the gate. The office adds people under **People** and
@@ -46,5 +46,12 @@ or use the switch button in the app.
 ## Publish
 
 - **Web:** `npm run deploy` builds the app and publishes it to the `gh-pages` branch (GitHub Pages).
-- **Android:** `npm run apk`. It needs Java 17+ and the Android SDK.
+- **Android:** `npm run apk` builds the signed release APK, `dist-apk/MyPoshtell-v<version>.apk`
+  (`npm run apk -- --debug` for a debug build). It needs Java 17+ and the Android SDK. The first
+  release build creates a private signing key in `~/.myposhtell/` and records it in
+  `~/.gradle/gradle.properties`. Back both up: updates must be signed with the same key.
+- **Versions:** `version` in `package.json` is the one place to change. It sets the Android
+  versionName and versionCode (1.2.3 becomes 10203) and the version shown in the app.
+- **Release:** raise the version, commit, then run `npm run release`. It builds the APK, tags
+  `v<version>` and creates a GitHub Release with the APK attached.
 - **Icons:** `npm run icons` renders `web/public/icon.svg` into every web and Android size.

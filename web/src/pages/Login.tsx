@@ -63,6 +63,7 @@ export function Login({ onSignedIn }: { onSignedIn: (user: Me) => void }) {
       </form>
       <p className="auth-foot">No account yet? Ask the office to add you.</p>
       <UiSwitchLink className="link-btn auth-foot ui-switch" />
+      <p className="auth-foot app-version">v{__APP_VERSION__}</p>
     </div>
   );
 }
