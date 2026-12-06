@@ -58,7 +58,7 @@ export function ResidentHome() {
 
       <Link to="/passes" className="card link-card">
         <span className="link-card-icon">
-          <DoorOpen size={30} strokeWidth={1.5} />
+          <DoorOpen size={24} strokeWidth={1.6} />
         </span>
         <span className="link-card-text">
           <strong>Gate Pass</strong>
@@ -104,14 +104,14 @@ function StatusBanner({ pass, now, onShowQr }: { pass: Pass; now: number; onShow
   switch (pass.status) {
     case 'pending':
       return (
-        <Banner tone="amber" icon={<Clock size={26} strokeWidth={1.7} />} title="Waiting for Approval">
+        <Banner tone="amber" icon={<Clock size={22} strokeWidth={1.7} />} title="Waiting for Approval">
           The office will review your request soon. You can use it once it shows as Approved.
         </Banner>
       );
     case 'approved': {
       const opensAt = pass.outAt - RULES.earlyExitMs;
       return (
-        <Banner tone="green" icon={<Check size={26} strokeWidth={1.8} />} title="Pass Approved!" action={qr}>
+        <Banner tone="green" icon={<Check size={22} strokeWidth={1.8} />} title="Pass Approved!" action={qr}>
           {now < opensAt
             ? `Show your QR code at the gate when you leave. It works from ${formatDateTime(opensAt)}.`
             : 'Show your QR code at the gate when you leave.'}
@@ -120,23 +120,23 @@ function StatusBanner({ pass, now, onShowQr }: { pass: Pass; now: number; onShow
     }
     case 'out':
       return now > pass.returnBy ? (
-        <Banner tone="red" icon={<CircleAlert size={26} strokeWidth={1.7} />} title="You're Late" action={qr}>
+        <Banner tone="red" icon={<CircleAlert size={22} strokeWidth={1.7} />} title="You're Late" action={qr}>
           You were due back at {formatTime(pass.returnBy)}. Show your QR at the gate when you return.
         </Banner>
       ) : (
-        <Banner tone="green" icon={<DoorOpen size={26} strokeWidth={1.6} />} title="You're Out" action={qr}>
+        <Banner tone="green" icon={<DoorOpen size={22} strokeWidth={1.6} />} title="You're Out" action={qr}>
           Be back by {formatDateTime(pass.returnBy)}. Show your QR at the gate when you return.
         </Banner>
       );
     case 'returned':
       return (
-        <Banner tone="green" icon={<Check size={26} strokeWidth={1.8} />} title="Welcome Back!">
+        <Banner tone="green" icon={<Check size={22} strokeWidth={1.8} />} title="Welcome Back!">
           You checked in at {formatDateTime(pass.actualInAt ?? pass.returnBy)}.
         </Banner>
       );
     case 'rejected':
       return (
-        <Banner tone="red" icon={<X size={26} strokeWidth={1.8} />} title="Not Approved">
+        <Banner tone="red" icon={<X size={22} strokeWidth={1.8} />} title="Not Approved">
           {pass.remarks ? `The office said: ${pass.remarks}` : 'The office did not approve this request.'}
         </Banner>
       );
@@ -210,8 +210,8 @@ function Pipeline({ pass }: { pass: Pass }) {
       {steps.map((step) => (
         <li key={step.title} className={`step step-${step.state}`}>
           <span className="step-dot" aria-hidden>
-            {step.state === 'done' && <Check size={20} strokeWidth={2.6} />}
-            {step.state === 'failed' && <X size={20} strokeWidth={2.6} />}
+            {step.state === 'done' && <Check size={15} strokeWidth={2.8} />}
+            {step.state === 'failed' && <X size={18} strokeWidth={2.6} />}
           </span>
           <div className="step-text">
             <strong>{step.title}</strong>
