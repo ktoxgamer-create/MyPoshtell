@@ -1,0 +1,17 @@
+{
+  "appId": "com.myposhtell.gatepass",
+  "appName": "MyPoshtell",
+  "webDir": "web/dist",
+  "backgroundColor": "#E8E6E0",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "LIGHT"
+    }
+  }
+}

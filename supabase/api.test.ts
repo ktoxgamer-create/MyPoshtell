@@ -1,0 +1,337 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { before, beforeEach, describe, test } from 'node:test';
+import type { Pass } from '../shared/types.ts';
+import { openLocalBackend, type LocalBackend } from './local.ts';
+
+const H = 3_600_000;
+const PERIOD = 30_000;
+// 05 Dec 2026, 12:00 IST
+const START = Date.UTC(2026, 11, 5, 6, 30);
+
+let backend: LocalBackend;
+let clock = START;
+let secret: Buffer;
+const ids: Record<string, number> = {};
+
+type Res = { status: number; body: any };
+
+/** Calls the API like the app does; success is status 200 with the data as body. */
+async function call(method: string, path: string, body?: unknown, token: string | null = null): Promise<Res> {
+  await backend.setNow(clock);
+  const [p, qs] = path.split('?');
+  const query = Object.fromEntries(new URLSearchParams(qs ?? ''));
+  const r = await backend.api({ path: p!, method, body: body ?? {}, query, token });
+  return 'error' in r ? { status: r.status, body: { error: r.error } } : { status: 200, body: r.data };
+}
+
+function client() {
+  let token: string | null = null;
+  return {
+    get token() {
+      return token;
+    },
+    async req(method: string, path: string, body?: unknown): Promise<Res> {
+      const res = await call(method, path, body, token);
+      if (path === '/auth/login' && res.status === 200) token = res.body.token;
+      return res;
+    },
+  };
+}
+
+async function signedIn(username: string) {
+  const c = client();
+  const res = await c.req('POST', '/auth/login', { username, password: 'password123' });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  return c;
+}
+
+// The same signature the database makes, computed independently.
+function passQr(passId: number, at = clock) {
+  const win = Math.floor(at / PERIOD);
+  const sig = createHmac('sha256', secret).update(`qr|${passId}|${win}`).digest().subarray(0, 12).toString('base64url');
+  return `MPPASS:${passId}:${win}:${sig}`;
+}
+const scan = async (code: string) => (await signedIn('gate')).req('POST', '/gate/scan', { code });
+
+before(async () => {
+  backend = await openLocalBackend(undefined, { testClock: true });
+  const add = async (username: string, role: string, mustChange = false, active = true) => {
+    const r = await backend.db.query<{ id: number }>(
+      `select id from app.create_user($1, $2, $3, 'password123', $4, null, $5)`,
+      [username, username.toUpperCase(), role, role === 'resident' ? 'A-1' : null, mustChange],
+    );
+    ids[username] = Number(r.rows[0]!.id);
+    if (!active) await backend.db.query('update app.users set active = false where id = $1', [ids[username]]);
+  };
+  await backend.db.exec(`delete from app.users`); // the office account the schema made on first run
+  await add('res', 'resident');
+  await add('res2', 'resident');
+  await add('admin', 'admin');
+  await add('gate', 'gate');
+  await add('fresh', 'resident', true);
+  await add('off', 'resident', false, false);
+  const s = await backend.db.query<{ value: string }>(`select value from app.settings where key = 'pass_code_secret'`);
+  secret = Buffer.from(s.rows[0]!.value, 'hex');
+});
+
+beforeEach(async () => {
+  clock = START;
+  await backend.db.exec('delete from app.movements; delete from app.passes; delete from app.counters; delete from app.attempts;');
+});
+
+async function requestAndApprove(resident: Awaited<ReturnType<typeof signedIn>>, outAt = clock + 5 * 60_000, hours = 4): Promise<Pass> {
+  const created = await resident.req('POST', '/passes', {
+    type: 'day_out',
+    destination: 'Harohalli',
+    purpose: 'Shopping',
+    outAt,
+    returnBy: outAt + hours * H,
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const admin = await signedIn('admin');
+  const approved = await admin.req('POST', `/admin/passes/${created.body.pass.id}/approve`, {});
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  return approved.body.pass;
+}
+
+describe('sign in', () => {
+  test('rejects a wrong password and accepts the right one', async () => {
+    const c = client();
+    assert.equal((await c.req('POST', '/auth/login', { username: 'res', password: 'nope-nope' })).status, 401);
+    assert.equal((await c.req('GET', '/auth/me')).status, 401);
+    const ok = await c.req('POST', '/auth/login', { username: ' RES ', password: 'password123' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.user.role, 'resident');
+    assert.match(ok.body.token, /^[\w-]{43}$/);
+    assert.equal((await c.req('GET', '/auth/me')).body.user.username, 'res');
+    await c.req('POST', '/auth/logout', {});
+    assert.equal((await c.req('GET', '/auth/me')).status, 401);
+  });
+
+  test('only the token hash is stored', async () => {
+    const c = await signedIn('res');
+    const rows = await backend.db.query<{ n: number }>('select count(*)::int as n from app.sessions where token_hash = $1', [c.token]);
+    assert.equal(rows.rows[0]!.n, 0);
+  });
+
+  test('too many wrong passwords lock the username for a while', async () => {
+    const c = client();
+    for (let i = 0; i < 10; i++) assert.equal((await c.req('POST', '/auth/login', { username: 'res2', password: 'wrong-pass' })).status, 401);
+    assert.equal((await c.req('POST', '/auth/login', { username: 'res2', password: 'password123' })).status, 429);
+    clock += 16 * 60_000;
+    assert.equal((await c.req('POST', '/auth/login', { username: 'res2', password: 'password123' })).status, 200);
+  });
+
+  test('turned-off accounts cannot sign in', async () => {
+    const res = await client().req('POST', '/auth/login', { username: 'off', password: 'password123' });
+    assert.equal(res.status, 403);
+  });
+
+  test('a temporary password must be changed before anything else', async () => {
+    const c = await signedIn('fresh');
+    assert.equal((await c.req('GET', '/passes')).status, 403);
+    assert.equal((await c.req('POST', '/auth/password', { next: 'short' })).status, 400);
+    const changed = await c.req('POST', '/auth/password', { next: 'a-better-password' });
+    assert.equal(changed.status, 200);
+    assert.equal(changed.body.user.mustChangePassword, false);
+    assert.equal((await c.req('GET', '/passes')).status, 200);
+    assert.equal((await client().req('POST', '/auth/login', { username: 'fresh', password: 'a-better-password' })).status, 200);
+  });
+
+  test('roles only reach their own API', async () => {
+    const res = await signedIn('res');
+    assert.equal((await res.req('GET', '/admin/summary')).status, 403);
+    assert.equal((await res.req('POST', '/gate/scan', { code: '123456' })).status, 403);
+    const gate = await signedIn('gate');
+    assert.equal((await gate.req('GET', '/passes')).status, 403);
+    assert.equal((await client().req('GET', '/passes')).status, 401);
+    assert.equal((await res.req('GET', '/nope')).status, 404);
+  });
+
+  test('the tables are not reachable except through api()', async () => {
+    const funcs = await backend.db.query<{ proname: string }>(
+      `select proname from pg_proc where pronamespace = 'public'::regnamespace and proname = 'api'`,
+    );
+    assert.equal(funcs.rows.length, 1);
+    const sd = await backend.db.query<{ prosecdef: boolean }>(`select prosecdef from pg_proc where oid = 'public.api'::regproc`);
+    assert.equal(sd.rows[0]!.prosecdef, true);
+  });
+});
+
+describe('passes', () => {
+  test('full trip: request, approve, show QR, gate scans out and in', async () => {
+    const res = await signedIn('res');
+    const pass = await requestAndApprove(res);
+    assert.equal(pass.status, 'approved');
+    assert.equal(pass.passNo, 'GP/26-27/1');
+    assert.equal(pass.decidedBy, 'ADMIN');
+
+    assert.equal((await scan('MPPASS:1:2:nope')).status, 400);
+
+    clock += 10 * 60_000;
+    const code = await res.req('GET', `/passes/${pass.id}/code`);
+    assert.equal(code.status, 200);
+    assert.equal(code.body.qr, passQr(pass.id), 'the database signs codes the same way');
+    assert.match(code.body.short, /^\d{6}$/);
+    const out = await scan(code.body.qr);
+    assert.equal(out.status, 200, JSON.stringify(out.body));
+    assert.equal(out.body.direction, 'out');
+    assert.equal(out.body.pass.status, 'out');
+    assert.equal(out.body.pass.actualOutAt, clock);
+    assert.equal(out.body.pass.resident.name, 'RES');
+
+    clock += 2 * H;
+    const short = (await res.req('GET', `/passes/${pass.id}/code`)).body.short;
+    const back = await scan(short.slice(0, 3) + ' ' + short.slice(3));
+    assert.equal(back.body.direction, 'in');
+    assert.equal(back.body.pass.status, 'returned');
+
+    assert.equal((await scan(passQr(pass.id))).status, 409);
+    assert.equal((await res.req('GET', `/passes/${pass.id}/code`)).status, 409, 'a used pass has no QR');
+
+    const gate = await signedIn('gate');
+    const activity = await gate.req('GET', '/gate/activity');
+    assert.deepEqual(
+      activity.body.movements.map((m: any) => m.direction),
+      ['in', 'out'],
+    );
+    assert.equal(activity.body.movements[0].via, 'GATE');
+    assert.equal(activity.body.outNow, 0);
+  });
+
+  test('pass numbers count up within the financial year', async () => {
+    const a = await requestAndApprove(await signedIn('res'));
+    const b = await requestAndApprove(await signedIn('res2'));
+    assert.equal(a.passNo, 'GP/26-27/1');
+    assert.equal(b.passNo, 'GP/26-27/2');
+  });
+
+  test('a day out pass must end the same day', async () => {
+    const res = await signedIn('res');
+    const outAt = Date.UTC(2026, 11, 5, 16, 30); // 22:00 IST
+    const r = await res.req('POST', '/passes', { type: 'day_out', destination: 'X', purpose: 'Y', outAt, returnBy: outAt + 3 * H });
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /same day/);
+    const night = await res.req('POST', '/passes', { type: 'night_out', destination: 'X', purpose: 'Y', outAt, returnBy: outAt + 3 * H });
+    assert.equal(night.status, 200);
+  });
+
+  test('bad input is refused with a clear message', async () => {
+    const res = await signedIn('res');
+    const ok = { type: 'day_out', destination: 'X', purpose: 'Y', outAt: clock + H, returnBy: clock + 2 * H };
+    const err = async (body: unknown) => (await res.req('POST', '/passes', body)).body.error;
+    assert.equal(await err({ ...ok, type: 'party' }), 'Choose a pass type.');
+    assert.equal(await err({ ...ok, destination: '  ' }), 'Destination is required.');
+    assert.equal(await err({ ...ok, destination: 'x'.repeat(81) }), 'Destination must be at most 80 characters.');
+    assert.equal(await err({ ...ok, outAt: 'soon' }), 'Out time must be a time.');
+    assert.equal(await err({ ...ok, returnBy: ok.outAt + 17 * H }), 'A Day Out Pass can be at most 16h.');
+    assert.equal(await err({ ...ok, outAt: clock - H }), 'The out time has already passed.');
+  });
+
+  test('overlapping requests are refused, cancelled ones free the slot', async () => {
+    const res = await signedIn('res');
+    const body = { type: 'day_out', destination: 'X', purpose: 'Y', outAt: clock + H, returnBy: clock + 3 * H };
+    const first = await res.req('POST', '/passes', body);
+    assert.equal(first.status, 200);
+    assert.equal((await res.req('POST', '/passes', { ...body, outAt: clock + 2 * H, returnBy: clock + 4 * H })).status, 409);
+    const cancelled = await res.req('POST', `/passes/${first.body.pass.id}/cancel`, {});
+    assert.equal(cancelled.body.pass.status, 'cancelled');
+    assert.equal((await res.req('POST', '/passes', body)).status, 200);
+  });
+
+  test('a pass cannot be used too early', async () => {
+    const res = await signedIn('res');
+    const pass = await requestAndApprove(res, clock + 2 * H);
+    const early = await scan(passQr(pass.id));
+    assert.equal(early.status, 409);
+    assert.match(early.body.error, /can be used from 05 Dec at 01:30 PM/);
+  });
+
+  test('unused passes expire after their return time', async () => {
+    const res = await signedIn('res');
+    const pass = await requestAndApprove(res);
+    clock = pass.returnBy + 1;
+    const list = await res.req('GET', '/passes');
+    assert.equal(list.body.passes[0].status, 'expired');
+    assert.equal((await scan(passQr(pass.id))).status, 409);
+  });
+
+  test('old pass codes stop working', async () => {
+    const pass = await requestAndApprove(await signedIn('res'));
+    assert.equal((await scan(passQr(pass.id, clock - 4 * PERIOD))).status, 400);
+    assert.equal((await scan(passQr(pass.id, clock - PERIOD))).status, 200);
+  });
+
+  test('only the gate can scan', async () => {
+    const res = await signedIn('res');
+    const pass = await requestAndApprove(res);
+    assert.equal((await res.req('POST', '/gate/scan', { code: passQr(pass.id) })).status, 403);
+  });
+
+  test("residents cannot touch someone else's pass", async () => {
+    const pass = await requestAndApprove(await signedIn('res'));
+    const other = await signedIn('res2');
+    assert.equal((await other.req('GET', `/passes/${pass.id}/code`)).status, 404);
+    assert.equal((await other.req('POST', `/passes/${pass.id}/cancel`, {})).status, 404);
+  });
+});
+
+describe('admin', () => {
+  test('reject, manual out/in and summary', async () => {
+    const res = await signedIn('res');
+    const admin = await signedIn('admin');
+    const created = await res.req('POST', '/passes', {
+      type: 'day_out', destination: 'X', purpose: 'Y', outAt: clock, returnBy: clock + H,
+    });
+    assert.equal((await admin.req('GET', '/admin/summary')).body.pending, 1);
+    const rejected = await admin.req('POST', `/admin/passes/${created.body.pass.id}/reject`, { remarks: 'Exams tomorrow' });
+    assert.equal(rejected.body.pass.status, 'rejected');
+    assert.equal(rejected.body.pass.remarks, 'Exams tomorrow');
+    assert.equal((await admin.req('POST', `/admin/passes/${created.body.pass.id}/approve`, {})).status, 409);
+
+    const pass = await requestAndApprove(res);
+    const out = await admin.req('POST', `/admin/passes/${pass.id}/mark-out`, {});
+    assert.equal(out.body.pass.status, 'out');
+    clock = pass.returnBy + 30 * 60_000;
+    const summary = (await admin.req('GET', '/admin/summary')).body;
+    assert.equal(summary.out, 1);
+    assert.equal(summary.overdue, 1);
+    const back = await admin.req('POST', `/admin/passes/${pass.id}/mark-in`, {});
+    assert.equal(back.body.pass.status, 'returned');
+
+    const history = await admin.req('GET', '/admin/passes?view=history&q=harohalli');
+    assert.equal(history.body.passes.length, 1);
+    assert.equal((await admin.req('GET', '/admin/passes?view=history&q=50%')).body.passes.length, 0);
+    assert.equal((await admin.req('GET', `/admin/passes?view=history&q=%23${pass.id}`)).body.passes[0].id, pass.id);
+    assert.equal((await admin.req('GET', '/admin/passes?view=pending')).body.passes.length, 0);
+  });
+
+  test('add people, reset passwords, turn accounts off', async () => {
+    const admin = await signedIn('admin');
+    const created = await admin.req('POST', '/admin/users', {
+      name: 'New Person', username: 'newbie', role: 'resident', unit: 'C-9', password: 'temporary1',
+    });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    assert.equal(created.body.user.mustChangePassword, true);
+    assert.equal((await admin.req('POST', '/admin/users', { name: 'X', username: 'NEWBIE', role: 'resident', password: 'temporary1' })).status, 409);
+    assert.equal((await admin.req('POST', '/admin/users', { name: 'X', username: 'a b', role: 'resident', password: 'temporary1' })).status, 400);
+
+    const newbie = client();
+    assert.equal((await newbie.req('POST', '/auth/login', { username: 'newbie', password: 'temporary1' })).status, 200);
+    const reset = await admin.req('PATCH', `/admin/users/${created.body.user.id}`, { password: 'another-temp1', unit: 'C-10' });
+    assert.equal(reset.body.user.unit, 'C-10');
+    assert.equal((await newbie.req('GET', '/auth/me')).status, 401, 'a reset signs them out');
+    assert.equal((await newbie.req('POST', '/auth/login', { username: 'newbie', password: 'another-temp1' })).status, 200);
+    await admin.req('PATCH', `/admin/users/${created.body.user.id}`, { active: false });
+    assert.equal((await newbie.req('GET', '/auth/me')).status, 401, 'turning off signs them out');
+
+    assert.equal((await admin.req('PATCH', `/admin/users/${ids.admin}`, { active: false })).status, 400);
+    const people = (await admin.req('GET', '/admin/users')).body.users;
+    assert.deepEqual(
+      people.slice(-2).map((u: any) => u.username),
+      ['newbie', 'off'],
+      'turned-off people are listed last',
+    );
+  });
+});

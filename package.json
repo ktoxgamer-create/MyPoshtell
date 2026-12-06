@@ -1,0 +1,43 @@
+{
+  "name": "myposhtell",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gate pass app for a gated community: residents request passes, the office approves, the gate scans a QR on every exit and return. Web app on GitHub Pages, Android app, Supabase backend.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 3000",
+    "test": "node --test \"supabase/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "icons": "node scripts/make-icons.ts",
+    "apk": "node scripts/build-apk.ts"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.0",
+    "@capacitor/core": "^9.1.0",
+    "@fontsource-variable/vollkorn": "^5.3.1",
+    "@fontsource/poppins": "^5.3.1",
+    "lucide-react": "^1.88.0",
+    "qr-scanner": "^1.4.2",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.0",
+    "@electric-sql/pglite": "^0.6.1",
+    "@types/node": "^26.6.11",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "puppeteer-core": "^26.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

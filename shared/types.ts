@@ -1,0 +1,108 @@
+// Types shared by the server and the web app. All timestamps are epoch milliseconds.
+
+export type Role = 'resident' | 'admin' | 'gate';
+
+export type PassTypeId = 'day_out' | 'night_out' | 'leave';
+
+export type PassStatus =
+  | 'pending' // waiting for the office
+  | 'approved' // can be used at the gate
+  | 'rejected'
+  | 'cancelled' // withdrawn by the resident
+  | 'out' // resident has scanned out
+  | 'returned' // resident has scanned back in
+  | 'expired'; // never used before its return time
+
+export interface Me {
+  id: number;
+  name: string;
+  username: string;
+  role: Role;
+  unit: string | null;
+  mustChangePassword: boolean;
+}
+
+export interface Person {
+  id: number;
+  name: string;
+  unit: string | null;
+  phone: string | null;
+}
+
+export interface Pass {
+  id: number;
+  passNo: string | null;
+  type: PassTypeId;
+  destination: string;
+  purpose: string;
+  outAt: number;
+  returnBy: number;
+  status: PassStatus;
+  actualOutAt: number | null;
+  actualInAt: number | null;
+  remarks: string | null;
+  decidedAt: number | null;
+  decidedBy: string | null;
+  createdAt: number;
+  resident: Person;
+}
+
+export interface Movement {
+  id: number;
+  direction: 'out' | 'in';
+  at: number;
+  passId: number;
+  passNo: string | null;
+  passType: PassTypeId;
+  returnBy: number;
+  late: boolean;
+  /** Gate name, or "Marked by <admin>" for manual entries. */
+  via: string;
+  resident: Person;
+}
+
+export interface UserRecord {
+  id: number;
+  name: string;
+  username: string;
+  role: Role;
+  unit: string | null;
+  phone: string | null;
+  active: boolean;
+  mustChangePassword: boolean;
+  createdAt: number;
+}
+
+/** The rotating QR a resident shows at the gate. */
+export interface PassCode {
+  qr: string;
+  short: string;
+  expiresInMs: number;
+  periodMs: number;
+}
+
+export interface GateActivity {
+  movements: Movement[];
+  outNow: number;
+  overdue: number;
+}
+
+export interface AdminSummary {
+  pending: number;
+  out: number;
+  overdue: number;
+  upcoming: number;
+}
+
+export interface ScanResult {
+  pass: Pass;
+  direction: 'out' | 'in';
+}
+
+export interface NewPassInput {
+  type: PassTypeId;
+  destination: string;
+  purpose: string;
+  outAt: number;
+  returnBy: number;
+}
