@@ -78,4 +78,4 @@ or use the switch button in the app.
   versionName and versionCode (1.2.3 becomes 10203) and the version shown in the app.
 - **Release:** raise the version, commit, then run `npm run release`. It builds the APK, tags
   `v<version>` and creates a GitHub Release with the APK attached.
-- **Icons:** `npm run icons` renders `web/public/icon.svg` into every web and Android size.
+- **Icons:** the Android launcher icons are the original app's files. `npm run icons` draws the web and iPhone ones from the same logo.
