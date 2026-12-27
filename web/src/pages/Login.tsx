@@ -1,39 +1,20 @@
 import { ChevronRight, Eye, EyeOff, LogIn, UserPlus } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import type { Me } from '../../../shared/types.ts';
-import { errorMessage, post } from '../api.ts';
-import { Logo } from '../components/Logo.tsx';
+import logo from '../assets/orig/logo_black.webp';
 import { UiSwitchLink } from '../components/UiSwitch.tsx';
-import { setAuthToken } from '../platform.ts';
+import { useSignIn } from '../useAuthForms.ts';
 
 type Tab = 'new' | 'signin';
 
 export function Login({ onSignedIn }: { onSignedIn: (user: Me) => void }) {
   const [tab, setTab] = useState<Tab>('signin');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const { username, setUsername, password, setPassword, error, busy, signIn } = useSignIn(onSignedIn);
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setBusy(true);
-    try {
-      const res = await post<{ user: Me; token: string }>('/auth/login', { username, password });
-      setAuthToken(res.token);
-      onSignedIn(res.user);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <div className="page auth-page">
-      <Logo className="logo auth-logo" />
+      <img className="auth-logo" src={logo} alt="MyPoshtell" />
 
       <div className="card auth-card">
         <div className="auth-tabs" role="tablist">
@@ -46,7 +27,10 @@ export function Login({ onSignedIn }: { onSignedIn: (user: Me) => void }) {
         </div>
 
         {tab === 'signin' ? (
-          <form className="auth-body" onSubmit={submit}>
+          <form className="auth-body" onSubmit={(e) => {
+              e.preventDefault();
+              void signIn();
+            }}>
             <p className="auth-lead">Already have an account? Sign in to continue.</p>
             <label className="field caps">
               <span>
@@ -108,7 +92,7 @@ export function Login({ onSignedIn }: { onSignedIn: (user: Me) => void }) {
 
       <footer className="auth-links">
         <UiSwitchLink className="link-btn ui-switch" />
-        <span className="app-version">v{__APP_VERSION__}</span>
+        <span className="app-version">Student project, not affiliated with My Poshtell · v{__APP_VERSION__}</span>
       </footer>
     </div>
   );

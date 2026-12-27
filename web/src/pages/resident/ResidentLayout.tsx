@@ -27,8 +27,8 @@ export function ResidentLayout() {
   const data = useResidentData();
   const { pathname } = useLocation();
   return (
-    <div className="page">
-      <Header subtitle="Gate Pass" avatar onRefresh={() => void data.reload()} refreshing={data.loading} />
+    <div className="page w-page">
+      <Header subtitle={pathname === '/' ? 'Hostel Application' : 'Gate Pass'} avatar={pathname === '/'} onRefresh={() => void data.reload()} refreshing={data.loading} />
       {pathname !== '/' && (
         <Tabs
           items={[
@@ -37,7 +37,7 @@ export function ResidentLayout() {
           ]}
         />
       )}
-      <main className="stack">
+      <main className="w-stack">
         <Outlet context={data satisfies ResidentOutlet} />
       </main>
     </div>

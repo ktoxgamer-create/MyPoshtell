@@ -15,13 +15,10 @@ import { ResidentHome } from './pages/resident/ResidentHome.tsx';
 import { ResidentLayout } from './pages/resident/ResidentLayout.tsx';
 import { SetPassword } from './pages/SetPassword.tsx';
 import { authToken, setAuthToken, ui } from './platform.ts';
-import {
-  AndroidNewRequest,
-  AndroidProfile,
-  AndroidRequests,
-  AndroidResidentLayout,
-  comingSoon,
-} from './pages/android/AndroidResident.tsx';
+import { AndroidAuth, AndroidSetPassword } from './pages/android/Auth.tsx';
+import { AndroidResident } from './pages/android/ResidentApp.tsx';
+import { AndroidSecurity } from './pages/android/Security.tsx';
+import { AndroidStaff } from './pages/android/Staff.tsx';
 import { SessionContext, type Session } from './session.tsx';
 
 type Boot = { state: 'loading' } | { state: 'offline' } | { state: 'ready'; user: Me | null };
@@ -75,34 +72,22 @@ export function App() {
       </div>
     );
   }
-  if (!session) return <Login onSignedIn={setUser} />;
+  if (!session) return ui === 'android' ? <AndroidAuth onSignedIn={setUser} /> : <Login onSignedIn={setUser} />;
 
   return (
     <SessionContext.Provider value={session}>
-      {session.user.mustChangePassword ? <SetPassword /> : <RoleRoutes role={session.user.role} />}
+      {session.user.mustChangePassword ? ui === 'android' ? <AndroidSetPassword /> : <SetPassword /> : <RoleRoutes role={session.user.role} />}
     </SessionContext.Provider>
   );
 }
 
 function RoleRoutes({ role }: { role: Role }) {
+  if (ui === 'android') {
+    if (role === 'resident') return <AndroidResident />;
+    return role === 'gate' ? <AndroidSecurity /> : <AndroidStaff />;
+  }
   switch (role) {
     case 'resident':
-      if (ui === 'android') {
-        return (
-          <Routes>
-            <Route element={<AndroidResidentLayout />}>
-              <Route index element={<AndroidRequests />} />
-              <Route path="new" element={<AndroidNewRequest />} />
-              <Route path="complaints" element={comingSoon.complaints} />
-              <Route path="visitors" element={comingSoon.visitors} />
-              <Route path="home" element={comingSoon.home} />
-              <Route path="payments" element={comingSoon.payments} />
-              <Route path="profile" element={<AndroidProfile />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        );
-      }
       return (
         <Routes>
           <Route element={<ResidentLayout />}>

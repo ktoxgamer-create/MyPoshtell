@@ -1,129 +1,103 @@
-import { MapPin, Phone } from 'lucide-react';
+import { Clock, MapPin, Phone } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { formatDateTime, formatDuration } from '../../../shared/format.ts';
 import { passType } from '../../../shared/rules.ts';
-import type { Pass, PassStatus } from '../../../shared/types.ts';
+import type { Pass } from '../../../shared/types.ts';
+import { cardDate } from '../time.ts';
 
-/** What the status pill says. Once approved, a pass stays "Approved" while out and after it is used. */
-export type ShownStatus = Exclude<PassStatus, 'out' | 'returned'>;
+type Tone = 'amber' | 'green' | 'blue' | 'slate' | 'red';
 
-const LABEL: Record<ShownStatus, string> = {
-  pending: 'Pending',
-  approved: 'Approved',
-  rejected: 'Rejected',
-  cancelled: 'Cancelled',
-  expired: 'Expired',
-};
-
-export function shownStatus(pass: Pass): ShownStatus {
-  return pass.status === 'out' || pass.status === 'returned' ? 'approved' : pass.status;
-}
-
-export function StatusPill({ status }: { status: ShownStatus }) {
-  return <span className={`pill pill-${status}`}>{LABEL[status]}</span>;
-}
-
-function note(pass: Pass, now: number): { text: string; tone?: 'danger' | 'muted' } | null {
-  const by = pass.decidedBy ? ` (${pass.decidedBy})` : '';
+/** The badge on a pass. */
+export function passBadge(pass: Pass, now: number): { label: string; tone: Tone } {
   switch (pass.status) {
     case 'pending':
-      return { text: 'Waiting for the office to approve.', tone: 'muted' };
-    case 'rejected':
-      return { text: pass.remarks ? `Not approved${by}: ${pass.remarks}` : `Not approved${by}.`, tone: 'danger' };
-    case 'expired':
-      return { text: 'Not used before the return time.', tone: 'muted' };
+      return { label: pass.parentApproval === 'PENDING' ? 'Awaiting Parent' : 'Awaiting Warden', tone: 'amber' };
+    case 'approved':
+      return { label: 'Approved', tone: 'green' };
     case 'out':
-      if (now > pass.returnBy) return { text: `Overdue by ${formatDuration(now - pass.returnBy)}.`, tone: 'danger' };
-      return pass.remarks ? { text: `Note${by}: ${pass.remarks}` } : null;
+      return now > pass.returnBy ? { label: 'Overdue', tone: 'red' } : { label: 'Out', tone: 'blue' };
     case 'returned':
-      if (pass.actualInAt && pass.actualInAt > pass.returnBy) {
-        return { text: `Came back ${formatDuration(pass.actualInAt - pass.returnBy)} late.`, tone: 'danger' };
-      }
-      return null;
-    default:
-      return pass.remarks ? { text: `Note${by}: ${pass.remarks}` } : null;
+      return { label: 'Returned', tone: 'slate' };
+    case 'rejected':
+      return { label: 'Rejected', tone: 'red' };
+    case 'cancelled':
+      return { label: 'Cancelled', tone: 'slate' };
+    case 'expired':
+      return { label: 'Expired', tone: 'slate' };
   }
 }
+
+const tel = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`;
 
 interface Props {
   pass: Pass;
   now: number;
+  /** For the office: who it is and how to reach them. */
   showResident?: boolean;
   children?: ReactNode;
 }
 
 export function PassCard({ pass, now, showResident, children }: Props) {
-  const status = shownStatus(pass);
-  const n = note(pass, now);
+  const badge = passBadge(pass, now);
   const r = pass.resident;
-  const late = !!pass.actualInAt && pass.actualInAt > pass.returnBy;
+  const contact = pass.emergencyContact ?? r.parentPhone;
+  const late = pass.actualInAt ? pass.actualInAt > pass.returnBy : pass.status === 'out' && now > pass.returnBy;
 
   return (
-    <article className={`card pass-card${pass.status === 'cancelled' || pass.status === 'expired' ? ' dim' : ''}`}>
-      <div className="pass-head">
-        <div className="pass-heading">
-          <h2 className="pass-title">{passType(pass.type).label}</h2>
-          <p className="pass-meta">
+    <article className="w-card w-pass">
+      <div className="w-pass-top">
+        <div>
+          <h2>{passType(pass.type).label}</h2>
+          <p>
             Request #{pass.id}
-            {pass.passNo && <> · {pass.passNo}</>}
+            {pass.passNo && ` · ${pass.passNo}`}
           </p>
         </div>
-        <StatusPill status={status} />
+        <span className={`w-badge ${badge.tone}`}>{badge.label}</span>
       </div>
 
       {showResident && (
-        <p className="pass-resident">
-          <strong>{r.name}</strong>
-          {r.unit && <span className="unit">{r.unit}</span>}
+        <p className="w-pass-person">
+          <b>{r.name}</b>
+          {r.unit && <span>{r.unit}</span>}
           {r.phone && (
-            <a className="phone" href={`tel:${r.phone.replace(/\s/g, '')}`}>
-              <Phone size={14} strokeWidth={1.8} />
-              {r.phone}
+            <a href={tel(r.phone)}>
+              <Phone size={12} /> {r.phone}
             </a>
+          )}
+          {contact && (
+            <span>
+              Emergency: <a href={tel(contact)}>{contact}</a>
+              {!pass.emergencyContact && ' (parent)'}
+            </span>
           )}
         </p>
       )}
-      {showResident && (pass.emergencyContact || r.parentPhone) && (
-        <p className="pass-emergency">
-          Emergency:{' '}
-          <a className="phone" href={`tel:${(pass.emergencyContact ?? r.parentPhone ?? '').replace(/\s/g, '')}`}>
-            {pass.emergencyContact ?? r.parentPhone}
-          </a>
-          {!pass.emergencyContact && <span className="unit"> (parent)</span>}
-        </p>
-      )}
 
-      <p className="pass-where">
-        <MapPin size={20} strokeWidth={1.7} className="pin" />
+      <p className="w-pass-where">
+        <MapPin size={13} />
         <span>
           {pass.destination} — {pass.purpose}
         </span>
       </p>
 
-      <div className="tiles">
-        {pass.actualOutAt ? (
-          <Tile label="Went out" value={formatDateTime(pass.actualOutAt)} />
-        ) : (
-          <Tile label="Out" value={formatDateTime(pass.outAt)} />
-        )}
-        {pass.actualInAt ? (
-          <Tile label="Came back" value={formatDateTime(pass.actualInAt)} tone={late ? 'danger' : undefined} />
-        ) : (
-          <Tile label="Return by" value={formatDateTime(pass.returnBy)} tone={pass.status === 'out' && now > pass.returnBy ? 'danger' : undefined} />
-        )}
+      <div className="w-pass-dates">
+        <div>
+          <small>{pass.actualOutAt ? 'Went out' : 'Out'}</small>
+          {cardDate(pass.actualOutAt ?? pass.outAt)}
+        </div>
+        <div className={late ? 'late' : undefined}>
+          <small>{pass.actualInAt ? 'Returned' : 'Return by'}</small>
+          {cardDate(pass.actualInAt ?? pass.returnBy)}
+        </div>
       </div>
 
-      {n && <p className={`pass-note${n.tone ? ` ${n.tone}` : ''}`}>{n.text}</p>}
-      {children && <div className="pass-actions">{children}</div>}
+      {pass.parentApproval && pass.parentApproval !== 'NA' && (pass.status === 'pending' || pass.parentApproval === 'APPROVED') && (
+        <p className="w-pass-parent">
+          <Clock size={12} /> Parent approval: {pass.parentApproval.toLowerCase()}
+        </p>
+      )}
+      {pass.remarks && <p className={`w-pass-remarks${pass.status === 'rejected' ? ' red' : ''}`}>{pass.remarks}</p>}
+      {children && <div className="w-pass-actions">{children}</div>}
     </article>
-  );
-}
-
-export function Tile({ label, value, tone }: { label: string; value: ReactNode; tone?: 'danger' }) {
-  return (
-    <div className={`tile${tone ? ` ${tone}` : ''}`}>
-      <span className="tile-label">{label}</span>
-      <span className="tile-value">{value}</span>
-    </div>
   );
 }

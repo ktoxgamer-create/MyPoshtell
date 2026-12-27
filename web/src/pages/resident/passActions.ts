@@ -27,7 +27,7 @@ export function usePassActions() {
   const cancel = useCallback(
     async (pass: Pass) => {
       await post(`/passes/${pass.id}/cancel`);
-      toast('Pass cancelled.');
+      toast('Gate pass cancelled');
       await reload();
     },
     [reload, toast],

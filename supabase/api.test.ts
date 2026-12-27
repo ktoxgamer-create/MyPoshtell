@@ -207,14 +207,14 @@ describe('passes', () => {
     assert.equal(b.passNo, 'GP/26-27/2');
   });
 
-  test('a day out pass must end the same day', async () => {
+  test('a day out pass lasts up to 6 hours and may cross midnight', async () => {
     const res = await signedIn('res');
     const outAt = Date.UTC(2026, 11, 5, 16, 30); // 22:00 IST
-    const r = await res.req('POST', '/passes', { type: 'day_out', destination: 'X', purpose: 'Y', outAt, returnBy: outAt + 3 * H });
-    assert.equal(r.status, 400);
-    assert.match(r.body.error, /same day/);
-    const night = await res.req('POST', '/passes', { type: 'night_out', destination: 'X', purpose: 'Y', outAt, returnBy: outAt + 3 * H });
-    assert.equal(night.status, 200);
+    const body = { type: 'day_out', destination: 'X', purpose: 'Y', outAt };
+    const long = await res.req('POST', '/passes', { ...body, returnBy: outAt + 6 * H + 60_000 });
+    assert.equal(long.status, 400);
+    assert.equal(long.body.error, 'A day out pass can be valid for a maximum of 6 hours.');
+    assert.equal((await res.req('POST', '/passes', { ...body, returnBy: outAt + 6 * H })).status, 200);
   });
 
   test('new pass types follow their own limits', async () => {
@@ -253,7 +253,7 @@ describe('passes', () => {
     assert.equal(await err({ ...ok, destination: '  ' }), 'Destination is required.');
     assert.equal(await err({ ...ok, destination: 'x'.repeat(81) }), 'Destination must be at most 80 characters.');
     assert.equal(await err({ ...ok, outAt: 'soon' }), 'Out time must be a time.');
-    assert.equal(await err({ ...ok, returnBy: ok.outAt + 17 * H }), 'A Day Out Pass can be at most 16h.');
+    assert.equal(await err({ ...ok, returnBy: ok.outAt + 17 * H }), 'A day out pass can be valid for a maximum of 6 hours.');
     assert.equal(await err({ ...ok, outAt: clock - H }), 'The out time has already passed.');
   });
 
@@ -268,12 +268,63 @@ describe('passes', () => {
     assert.equal((await res.req('POST', '/passes', body)).status, 200);
   });
 
-  test('a pass cannot be used too early', async () => {
+  test('a pass lets someone out only on its out date (IST)', async () => {
     const res = await signedIn('res');
-    const pass = await requestAndApprove(res, clock + 2 * H);
+    const pass = await requestAndApprove(res, clock + 24 * H);
     const early = await scan(passQr(pass.id));
     assert.equal(early.status, 409);
-    assert.match(early.body.error, /can be used from 05 Dec at 01:30 PM/);
+    assert.equal(early.body.error, 'Gate pass is valid for exit only on 06 Dec 2026. Date mismatch — exit not allowed.');
+    clock = Date.UTC(2026, 11, 5, 18, 31); // 00:01 IST on the 6th
+    assert.equal((await scan(passQr(pass.id))).body.direction, 'out');
+    clock += 48 * H; // coming back is allowed on any day
+    assert.equal((await scan(passQr(pass.id))).body.direction, 'in');
+  });
+
+  test('the scanner can look a pass up before confirming', async () => {
+    const res = await signedIn('res');
+    const pass = await requestAndApprove(res);
+    const gate = await signedIn('gate');
+    const code = passQr(pass.id);
+    const look = await gate.req('POST', '/gate/lookup', { code });
+    assert.equal(look.body.direction, 'out');
+    assert.equal(look.body.pass.status, 'approved', 'looking changes nothing');
+    assert.equal((await gate.req('POST', '/gate/scan', { code, direction: 'in' })).status, 409);
+    assert.equal((await gate.req('POST', '/gate/scan', { code, direction: 'out' })).body.pass.status, 'out');
+    assert.equal((await gate.req('POST', '/gate/scan', { code, direction: 'out' })).status, 409, 'a double tap does not bring them back in');
+    assert.equal((await gate.req('POST', '/gate/lookup', { code })).body.direction, 'in');
+    assert.equal((await res.req('POST', '/gate/lookup', { code })).status, 403);
+  });
+
+  test('the fixed code of a downloaded pass works once out and once in', async () => {
+    const res = await signedIn('res');
+    const pass = await requestAndApprove(res);
+    const code = (await res.req('GET', '/passes')).body.passes[0].passCode;
+    assert.match(code, new RegExp(`^MPFIX:${pass.id}:[\\w-]{16}$`));
+    assert.equal((await scan(code.slice(0, -1) + (code.endsWith('A') ? 'B' : 'A'))).status, 400);
+    clock += H;
+    assert.equal((await scan(code)).body.direction, 'out');
+    assert.equal((await scan(code)).body.direction, 'in');
+    assert.equal((await scan(code)).status, 409);
+  });
+
+  test('residents can scan the QR on the gate screen instead', async () => {
+    const res = await signedIn('res');
+    const pass = await requestAndApprove(res);
+    const gate = await signedIn('gate');
+    const token = (await gate.req('GET', '/gate/qr')).body.qr;
+    const go = (c: typeof res, body: unknown) => c.req('POST', `/passes/${pass.id}/scan-gate`, body);
+    assert.equal((await go(res, { token: passQr(pass.id) })).status, 400, 'their own QR is not the gate');
+    assert.equal((await go(res, { token: token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A') })).status, 400);
+    assert.equal((await go(await signedIn('res2'), { token })).status, 404);
+    const out = await go(res, { token, direction: 'out' });
+    assert.equal(out.body.direction, 'out', JSON.stringify(out.body));
+    assert.equal((await go(res, { token, direction: 'out' })).status, 409);
+    clock += 2 * 60_000;
+    assert.equal((await go(res, { token, direction: 'in' })).status, 400, 'an old photo of the gate QR does not work');
+    const fresh = (await gate.req('GET', '/gate/qr')).body.qr;
+    assert.equal((await go(res, { token: fresh, direction: 'in' })).body.pass.status, 'returned');
+    assert.equal((await gate.req('GET', '/gate/activity')).body.movements[0].via, 'GATE');
+    assert.equal((await res.req('GET', '/gate/qr')).status, 403);
   });
 
   test('unused passes expire after their return time', async () => {
@@ -302,6 +353,39 @@ describe('passes', () => {
     const other = await signedIn('res2');
     assert.equal((await other.req('GET', `/passes/${pass.id}/code`)).status, 404);
     assert.equal((await other.req('POST', `/passes/${pass.id}/cancel`, {})).status, 404);
+  });
+});
+
+describe('parent approval', () => {
+  test('is a placeholder that the office approval completes', async () => {
+    const res = await signedIn('res');
+    const admin = await signedIn('admin');
+    const ask = async (type: string) =>
+      (await res.req('POST', '/passes', { type, destination: 'Home', purpose: 'Festival', outAt: clock + H, returnBy: clock + 5 * H })).body.pass as Pass;
+    const leave = await ask('leave');
+    assert.equal(leave.parentApproval, 'PENDING');
+    assert.equal(leave.parentApprovalOn, null);
+    const ok = (await admin.req('POST', `/admin/passes/${leave.id}/approve`, {})).body.pass;
+    assert.equal(ok.parentApproval, 'APPROVED');
+    assert.equal(ok.parentApprovalOn, clock);
+    await res.req('POST', `/passes/${leave.id}/cancel`, {});
+
+    const dayOut = await ask('day_out');
+    assert.equal(dayOut.parentApproval, 'NA', 'day out passes only need the warden');
+    assert.equal((await admin.req('POST', `/admin/passes/${dayOut.id}/approve`, {})).body.pass.parentApproval, 'NA');
+    await res.req('POST', `/passes/${dayOut.id}/cancel`, {});
+
+    const medical = await ask('medical');
+    assert.equal((await admin.req('POST', `/admin/passes/${medical.id}/reject`, {})).body.pass.parentApproval, 'PENDING');
+  });
+});
+
+describe('sign-in details', () => {
+  test('residents get their application for the home page, others do not', async () => {
+    const me = (await (await signedIn('res')).req('GET', '/auth/me')).body.user;
+    assert.match(me.application.no, /^Myposh\/\d\d-\d\d\/\d{4,}$/);
+    assert.equal(me.application.fees.hostel, 109000);
+    assert.equal('application' in (await (await signedIn('gate')).req('GET', '/auth/me')).body.user, false);
   });
 });
 

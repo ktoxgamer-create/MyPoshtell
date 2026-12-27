@@ -1,31 +1,10 @@
-import { useState, type FormEvent } from 'react';
-import type { Me } from '../../../shared/types.ts';
-import { errorMessage, post } from '../api.ts';
 import { useSession } from '../session.tsx';
+import { useNewPassword } from '../useAuthForms.ts';
 
 /** Shown after signing in with a temporary password from the office. */
 export function SetPassword() {
-  const { user, setUser, signOut } = useSession();
-  const [next, setNext] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    if (next.length < 8) return setError('Use at least 8 characters.');
-    if (next !== confirm) return setError("The two passwords don't match.");
-    setBusy(true);
-    try {
-      const res = await post<{ user: Me }>('/auth/password', { next });
-      setUser(res.user);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { user, signOut } = useSession();
+  const { next, setNext, confirm, setConfirm, error, busy, submit } = useNewPassword();
 
   return (
     <div className="page auth-page">

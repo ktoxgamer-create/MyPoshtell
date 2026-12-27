@@ -84,8 +84,16 @@ alter table app.passes add column if not exists emergency_contact text;
 alter table app.passes drop constraint if exists passes_type_check;
 alter table app.passes add constraint passes_type_check
   check (type in ('day_out', 'night_out', 'leave', 'medical', 'academic', 'commuter'));
+-- The parent's step is a placeholder: NA (this pass type has none) or PENDING, and APPROVED once the office approves the pass.
+alter table app.passes add column if not exists parent_approval text not null default 'NA';
+alter table app.passes add column if not exists parent_approval_on bigint;
+alter table app.passes drop constraint if exists passes_parent_approval_check;
+alter table app.passes add constraint passes_parent_approval_check
+  check (parent_approval in ('NA', 'PENDING', 'APPROVED'));
 
 insert into app.settings (key, value) values ('time_zone', 'Asia/Kolkata') on conflict do nothing;
+-- Yearly fees shown on a resident's home page in the web look, in rupees. Change or delete this row to change or hide them.
+insert into app.settings (key, value) values ('fees', '{"hostel": 109000, "deposit": 10000, "mess": 94500}') on conflict do nothing;
 insert into app.settings (key, value) values ('pass_code_secret', encode(extensions.gen_random_bytes(32), 'hex')) on conflict do nothing;
 
 -- Nobody but the functions below may touch these tables.
@@ -228,9 +236,21 @@ $$;
 
 -- ---------------------------------------------------------------- JSON shapes (see shared/types.ts)
 
+-- "26-27", the Indian financial year (April to March) a moment falls in.
+create or replace function app.year_label(t bigint) returns text
+language sql stable set search_path = '' as $$
+  select lpad((y % 100)::text, 2, '0') || '-' || lpad(((y + 1) % 100)::text, 2, '0')
+  from (select extract(year from app.local_ts(t) - interval '3 months')::int as y) x
+$$;
+
 create or replace function app.me_json(u app.users) returns jsonb
 language sql stable set search_path = '' as $$
-  select jsonb_build_object('id', u.id, 'name', u.name, 'username', u.username, 'role', u.role, 'unit', u.unit,
+  select jsonb_build_object('phone', u.phone, 'parentPhone', u.parent_phone, 'createdAt', u.created_at)
+         || case when u.role = 'resident' then jsonb_build_object('application', jsonb_build_object(
+              'no', 'Myposh/' || app.year_label(u.created_at) || '/' || lpad(u.id::text, 4, '0'),
+              'year', extract(year from app.local_ts(u.created_at) - interval '3 months')::int,
+              'fees', app.setting('fees')::jsonb)) else '{}'::jsonb end
+         || jsonb_build_object('id', u.id, 'name', u.name, 'username', u.username, 'role', u.role, 'unit', u.unit,
                             'mustChangePassword', u.must_change_password,
                             'avatar', (select a.image from app.avatars a where a.user_id = u.id))
 $$;
@@ -255,6 +275,7 @@ language sql stable set search_path = '' as $$
     'outAt', p.out_at, 'returnBy', p.return_by, 'status', p.status,
     'actualOutAt', p.actual_out_at, 'actualInAt', p.actual_in_at, 'remarks', p.remarks,
     'emergencyContact', p.emergency_contact,
+    'parentApproval', p.parent_approval, 'parentApprovalOn', p.parent_approval_on,
     'decidedAt', p.decided_at, 'decidedBy', (select d.name from app.users d where d.id = p.decided_by),
     'createdAt', p.created_at, 'resident', app.person_json(p.user_id))
 $$;
@@ -303,14 +324,15 @@ language plpgsql stable set search_path = '' as $$
 declare
   label text := app.pass_label(p_type);
   a_label text := case when app.pass_label(p_type) ~ '^[AEIOU]' then 'An ' else 'A ' end || app.pass_label(p_type);
-  max_hours int := case p_type when 'night_out' then 72 when 'leave' then 720 when 'medical' then 168 when 'academic' then 168 else 16 end;
+  max_hours int := case p_type when 'night_out' then 72 when 'leave' then 720 when 'medical' then 168 when 'academic' then 168 when 'day_out' then 6 else 16 end;
   max_text text := case p_type when 'night_out' then '3d' when 'leave' then '30d' when 'medical' then '7d' when 'academic' then '7d' else '16h' end;
-  same_day boolean := p_type in ('day_out', 'commuter');
+  same_day boolean := p_type = 'commuter';
 begin
   if out_at < t - 15 * 60000 then return 'The out time has already passed.'; end if;
   if out_at > t + 60::bigint * 86400000 then return 'Passes can be requested up to 60 days ahead.'; end if;
   if return_by <= out_at then return 'Return time must be after the out time.'; end if;
   if return_by - out_at < 15 * 60000 then return 'A pass must be at least 15 minutes long.'; end if;
+  if p_type = 'day_out' and return_by - out_at > 6 * 3600000 then return 'A day out pass can be valid for a maximum of 6 hours.'; end if;
   if return_by - out_at > max_hours::bigint * 3600000 then return a_label || ' can be at most ' || max_text || '.'; end if;
   if same_day and app.local_ts(out_at)::date <> app.local_ts(return_by)::date then
     return a_label || ' must end the same day. Choose an Overnight Pass to stay out overnight.';
@@ -358,6 +380,12 @@ language sql stable set search_path = '' as $$
   from (select app.code_mac('short', pass_id, win) as m) x
 $$;
 
+-- The code printed on a downloaded pass. It doesn't change, but only works while the pass itself does: once out, once in.
+create or replace function app.fixed_code(pass_id bigint) returns text
+language sql stable set search_path = '' as $$
+  select 'MPFIX:' || pass_id || ':' || translate(encode(substring(app.code_mac('fixed', pass_id, 0) from 1 for 12), 'base64'), '+/', '-_')
+$$;
+
 create or replace function app.issue_code(pass_id bigint, t bigint) returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object('qr', 'MPPASS:' || pass_id || ':' || w || ':' || app.qr_sig(pass_id, w),
@@ -365,6 +393,24 @@ language sql stable set search_path = '' as $$
                             'expiresInMs', (w + 1) * 30000 - t, 'periodMs', 30000)
   from (select t / 30000 as w) x
 $$;
+
+-- The QR on the gate's own screen, which residents scan to go out or come back: MPGATE:<gate id>:<window>:<signature>.
+create or replace function app.gate_code(gate_id bigint, win bigint) returns text
+language sql stable set search_path = '' as $$
+  select 'MPGATE:' || gate_id || ':' || win || ':' ||
+         translate(encode(substring(app.code_mac('gate', gate_id, win) from 1 for 12), 'base64'), '+/', '-_')
+$$;
+
+-- The gate whose current code this is, or null.
+create or replace function app.verify_gate_code(code text, t bigint) returns bigint
+language plpgsql stable set search_path = '' as $$
+declare parts text[] := string_to_array(btrim(coalesce(code, '')), ':');
+begin
+  if coalesce(array_length(parts, 1), 0) <> 4 or parts[1] <> 'MPGATE' or parts[2] !~ '^\d{1,15}$' or parts[3] !~ '^\d{1,15}$' then return null; end if;
+  if parts[3]::bigint > t / 30000 or parts[3]::bigint < t / 30000 - 2 then return null; end if;
+  if btrim(code) <> app.gate_code(parts[2]::bigint, parts[3]::bigint) then return null; end if;
+  return (select u.id from app.users u where u.id = parts[2]::bigint and u.role = 'gate' and u.active);
+end $$;
 
 -- The pass a scanned or typed code belongs to, or null if it is wrong or too old.
 create or replace function app.verify_code(input text, t bigint) returns bigint
@@ -381,6 +427,12 @@ begin
     if array_length(parts, 1) <> 4 or parts[2] !~ '^\d{1,15}$' or parts[3] !~ '^\d{1,15}$' then return null; end if;
     if parts[3]::bigint > cur or parts[3]::bigint < cur - 2 then return null; end if;
     if parts[4] = app.qr_sig(parts[2]::bigint, parts[3]::bigint) then return parts[2]::bigint; end if;
+    return null;
+  end if;
+  if code like 'MPFIX:%' then
+    parts := string_to_array(code, ':');
+    if array_length(parts, 1) <> 3 or parts[2] !~ '^\d{1,15}$' then return null; end if;
+    if code = app.fixed_code(parts[2]::bigint) then return parts[2]::bigint; end if;
     return null;
   end if;
   digits := regexp_replace(code, '[\s-]', '', 'g');
@@ -495,8 +547,10 @@ begin
   if clash is not null then
     perform app.fail(409, 'You already have pass #' || clash || ' for that time. Cancel it or choose other times.');
   end if;
-  insert into app.passes (user_id, type, destination, purpose, out_at, return_by, status, emergency_contact, created_at)
-  values (me.id, p_type, v_destination, v_purpose, v_out_at, v_return_by, 'pending', v_emergency, t) returning * into p;
+  insert into app.passes (user_id, type, destination, purpose, out_at, return_by, status, emergency_contact, parent_approval, created_at)
+  values (me.id, p_type, v_destination, v_purpose, v_out_at, v_return_by, 'pending', v_emergency,
+          case when p_type in ('day_out', 'academic') then 'NA' else 'PENDING' end,
+          t) returning * into p;
   return jsonb_build_object('pass', app.pass_json(p));
 end $$;
 
@@ -511,15 +565,41 @@ end $$;
 
 -- ---------------------------------------------------------------- routes: gate
 
--- The guard scans the QR on a resident's phone (or types its 6-digit code).
--- An approved pass goes OUT; a pass that is out comes back IN.
-create or replace function app.r_scan(me app.users, body jsonb, t bigint) returns jsonb
+-- Fails unless the pass may go through the gate right now: out on its out date, or back in on any day.
+create or replace function app.check_gate_use(p app.passes, t bigint) returns void
+language plpgsql stable set search_path = '' as $$
+begin
+  if p.status = 'approved' then
+    if app.local_ts(t)::date <> app.local_ts(p.out_at)::date then
+      perform app.fail(409, 'Gate pass is valid for exit only on ' || to_char(app.local_ts(p.out_at), 'DD Mon YYYY')
+                            || '. Date mismatch — exit not allowed.');
+    end if;
+  elsif p.status <> 'out' then
+    perform app.fail(409, app.unusable_message(p.status));
+  end if;
+end $$;
+
+-- Moves a checked pass through the gate: an approved pass goes OUT, a pass that is out comes back IN.
+create or replace function app.pass_through(p app.passes, gate bigint, t bigint) returns app.passes
+language plpgsql set search_path = '' as $$
+declare dir text := case p.status when 'approved' then 'out' else 'in' end;
+begin
+  if dir = 'out' then
+    update app.passes set status = 'out', actual_out_at = t where id = p.id returning * into p;
+  else
+    update app.passes set status = 'returned', actual_in_at = t where id = p.id returning * into p;
+  end if;
+  perform app.add_movement(p, dir, t, gate, null);
+  return p;
+end $$;
+
+-- The pass behind a scanned QR (or typed 6-digit code), locked, if it may go through the gate right now.
+create or replace function app.gate_pass(me app.users, body jsonb, t bigint) returns app.passes
 language plpgsql set search_path = '' as $$
 declare
   k text := 'scan|' || me.id;
   pass_id bigint;
   p app.passes;
-  dir text;
 begin
   if app.too_many(k, 40, 10 * 60000, t) then perform app.fail(429, 'Too many wrong codes. Wait a few minutes.'); end if;
   pass_id := app.verify_code(case when jsonb_typeof(body -> 'code') = 'string' then body ->> 'code' end, t);
@@ -529,22 +609,59 @@ begin
   perform app.expire_stale(t);
   select * into p from app.passes where id = pass_id for update;
   if p.id is null then perform app.fail(404, 'Pass not found.'); end if;
-  if p.status = 'approved' then
-    if t < p.out_at - 30 * 60000 then
-      perform app.fail(409, 'Too early: this pass can be used from ' || app.fmt_datetime(p.out_at - 30 * 60000) || '.');
-    end if;
-    update app.passes set status = 'out', actual_out_at = t where id = p.id returning * into p;
-    dir := 'out';
-  elsif p.status = 'out' then
-    update app.passes set status = 'returned', actual_in_at = t where id = p.id returning * into p;
-    dir := 'in';
-  else
-    perform app.fail(409, app.unusable_message(p.status));
-  end if;
-  perform app.add_movement(p, dir, t, me.id, null);
+  perform app.check_gate_use(p, t);
+  return p;
+end $$;
+
+create or replace function app.scan_json(p app.passes, dir text) returns jsonb
+language sql stable set search_path = '' as $$
   -- The resident's photo, so the guard can check it is really them.
-  return jsonb_build_object('direction', dir, 'pass', app.pass_json(p),
-                            'avatar', (select a.image from app.avatars a where a.user_id = p.user_id));
+  select jsonb_build_object('direction', dir, 'pass', app.pass_json(p),
+                            'avatar', (select a.image from app.avatars a where a.user_id = p.user_id))
+$$;
+
+-- What scanning this code would do, without doing it (the scanner asks the guard to confirm first).
+create or replace function app.r_lookup(me app.users, body jsonb, t bigint) returns jsonb
+language plpgsql set search_path = '' as $$
+declare p app.passes := app.gate_pass(me, body, t);
+begin
+  return app.scan_json(p, case p.status when 'approved' then 'out' else 'in' end);
+end $$;
+
+create or replace function app.r_scan(me app.users, body jsonb, t bigint) returns jsonb
+language plpgsql set search_path = '' as $$
+declare
+  p app.passes := app.gate_pass(me, body, t);
+  dir text := case p.status when 'approved' then 'out' else 'in' end;
+begin
+  -- The guard confirmed one direction; don't do the other if the pass was scanned elsewhere meanwhile.
+  if body ->> 'direction' is not null and body ->> 'direction' <> dir then
+    perform app.fail(409, 'This pass was just scanned. Scan it again.');
+  end if;
+  return app.scan_json(app.pass_through(p, me.id, t), dir);
+end $$;
+
+-- The other way round: the resident scans the QR on the gate's screen, for one of their own passes.
+create or replace function app.r_scan_gate(me app.users, pass_id bigint, body jsonb, t bigint) returns jsonb
+language plpgsql set search_path = '' as $$
+declare
+  k text := 'scan|' || me.id;
+  gate bigint;
+  p app.passes;
+  dir text;
+begin
+  if app.too_many(k, 40, 10 * 60000, t) then perform app.fail(429, 'Too many wrong codes. Wait a few minutes.'); end if;
+  gate := app.verify_gate_code(body ->> 'token', t);
+  if gate is null then perform app.fail(400, 'This isn''t the gate''s QR code, or it is an old one. Scan the code on the gate''s screen.', k); end if;
+  perform app.expire_stale(t);
+  p := app.own_pass(me, pass_id);
+  perform app.check_gate_use(p, t);
+  dir := case p.status when 'approved' then 'out' else 'in' end;
+  if body ->> 'direction' is not null and body ->> 'direction' <> dir then
+    perform app.fail(409, 'This pass was just scanned.');
+  end if;
+  p := app.pass_through(p, gate, t);
+  return jsonb_build_object('direction', dir, 'pass', app.pass_json(p));
 end $$;
 
 create or replace function app.r_activity(t bigint) returns jsonb
@@ -614,7 +731,9 @@ begin
   if action = 'approve' then
     v_remarks := app.field(body -> 'remarks', 'Note', 200, true);
     if p.status <> 'pending' then perform app.fail(409, 'This request is already ' || app.status_word(p.status) || '.'); end if;
-    update app.passes set status = 'approved', pass_no = app.next_pass_no(t), decided_by = me.id, decided_at = t, remarks = v_remarks
+    update app.passes set status = 'approved', pass_no = app.next_pass_no(t), decided_by = me.id, decided_at = t, remarks = v_remarks,
+                          parent_approval = case parent_approval when 'PENDING' then 'APPROVED' else parent_approval end,
+                          parent_approval_on = case parent_approval when 'PENDING' then t end
     where id = p.id returning * into p;
   elsif action = 'reject' then
     -- Rejects a request, or withdraws an approval that has not been used yet.
@@ -724,12 +843,14 @@ begin
   -- Residents
   if path = '/passes' and method = 'GET' then
     perform app.expire_stale(t);
-    select jsonb_agg(app.pass_json(p) order by p.created_at desc, p.id desc) into result
+    select jsonb_agg(app.pass_json(p) || case when p.status in ('approved', 'out', 'returned')
+                       then jsonb_build_object('passCode', app.fixed_code(p.id)) else '{}'::jsonb end
+                     order by p.created_at desc, p.id desc) into result
     from (select * from app.passes where user_id = me.id order by created_at desc, id desc limit 60) p;
     return jsonb_build_object('passes', coalesce(result, '[]'::jsonb));
   end if;
   if path = '/passes' and method = 'POST' then return app.r_create_pass(me, body, t); end if;
-  m := regexp_match(path, '^/passes/(\d{1,15})/(cancel|code)$');
+  m := regexp_match(path, '^/passes/(\d{1,15})/(cancel|code|scan-gate)$');
   if m is not null then
     if m[2] = 'cancel' and method = 'POST' then
       declare p app.passes := app.own_pass(me, m[1]::bigint);
@@ -739,6 +860,7 @@ begin
         return jsonb_build_object('pass', app.pass_json(p));
       end;
     end if;
+    if m[2] = 'scan-gate' and method = 'POST' then return app.r_scan_gate(me, m[1]::bigint, body, t); end if;
     if m[2] = 'code' and method = 'GET' then
       perform app.expire_stale(t);
       declare p app.passes := app.own_pass(me, m[1]::bigint);
@@ -750,6 +872,10 @@ begin
   end if;
 
   -- Gate
+  if path = '/gate/qr' and method = 'GET' then
+    return jsonb_build_object('qr', app.gate_code(me.id, t / 30000), 'expiresInMs', (t / 30000 + 1) * 30000 - t, 'periodMs', 30000);
+  end if;
+  if path = '/gate/lookup' and method = 'POST' then return app.r_lookup(me, body, t); end if;
   if path = '/gate/scan' and method = 'POST' then return app.r_scan(me, body, t); end if;
   if path = '/gate/activity' and method = 'GET' then return app.r_activity(t); end if;
 

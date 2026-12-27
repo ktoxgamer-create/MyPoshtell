@@ -1,7 +1,10 @@
 # MyPoshtell Gate Pass
 
-Gate passes for a gated community. Residents request a pass, the office approves it, and the guard
-scans the resident's QR code at the gate on the way out and back in.
+Gate passes for a hostel. Residents request a pass, the office approves it, and a QR scan at the gate
+records the way out and back in.
+
+A student project that recreates the My Poshtell app's design with its own code and database. It is not
+affiliated with My Poshtell; the logo and pictures in `web/src/assets/orig` belong to their owners.
 
 - **Web app:** https://ktoxgamer-create.github.io/MyPoshtell/ (GitHub Pages)
 - **Android app:** download the APK from the repo's [Releases](https://github.com/ktoxgamer-create/MyPoshtell/releases)
@@ -18,15 +21,31 @@ private `app` schema that the public API cannot read. `api()` checks the session
 applies the pass rules, and returns JSON. The publishable key in `.env.production` is meant to be
 public.
 
-Pass QR codes change every 30 seconds (an HMAC signed in the database), with a 6-digit code under them
-for when the camera can't read the screen.
+There are two looks, with a switch button in the app: the **Android** look (`web/src/pages/android`,
+`android.css`) and the **web** look (`web/src/pages/resident`, `web.css`). They share the data, the rules
+(`shared/`) and the sign-in.
+
+At the gate, either phone can do the scanning:
+
+- The guard scans the resident's pass. The Android look shows the pass's own code, which can be saved as a
+  picture; the web look shows one that changes every 30 seconds, with 6 digits to type if it can't be read.
+  A saved picture still works only once out and once in, on the pass's out date.
+- The resident scans the gate's QR (web look), which changes by itself.
+
+All codes are signed in the database (HMAC). The "Parent approval" step is a placeholder: it turns to
+approved when the office approves the pass.
 
 ## Set up Supabase (once)
 
 Open the project's **SQL Editor**, paste all of `supabase/schema.sql` and run it. The result shows the
 `office` username and a one-time password. Sign in with it and choose a new password.
 
-Running the file again later is safe. It updates the functions and keeps the data.
+Running the file again later is safe. It updates the functions and keeps the data, accounts and passwords.
+**Run it again after updating to 1.1.0:** until then the app works, but without the pass download, the gate's
+QR, the confirm step when scanning, and the parent and payment details.
+
+The amounts under Payment Summary are samples. To change them:
+`update app.settings set value = '{"hostel":109000,"deposit":10000,"mess":94500}' where key = 'fees';`
 
 ## Work on it
 

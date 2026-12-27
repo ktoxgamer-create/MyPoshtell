@@ -21,7 +21,7 @@ function localBackend(): Plugin {
       const load = (file: string) => import(pathToFileURL(path.join(root, 'supabase', file)).href);
       const { openLocalBackend } = await load('local.ts');
       const { seedLocal, DEMO_ACCOUNTS } = await load('seed-local.ts');
-      const backend = await openLocalBackend(path.join(root, 'data', 'pglite'));
+      const backend = await openLocalBackend(process.env.LOCAL_DB_DIR ?? path.join(root, 'data', 'pglite'));
       await seedLocal(backend);
       server.config.logger.info(`\n  Local backend (data/pglite). Demo accounts:\n${DEMO_ACCOUNTS}\n`);
 

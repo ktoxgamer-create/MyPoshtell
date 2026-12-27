@@ -1,18 +1,19 @@
 import { ArrowDownLeft, ArrowUpRight, CircleX, LoaderCircle, Maximize, Minimize, SwitchCamera } from 'lucide-react';
-import type QrScanner from 'qr-scanner';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { formatTime } from '../../../shared/format.ts';
 import { passType } from '../../../shared/rules.ts';
 import type { GateActivity, Movement, ScanResult } from '../../../shared/types.ts';
-import { api, errorMessage, post } from '../api.ts';
+import { api, errorMessage } from '../api.ts';
 import { Header } from '../components/Header.tsx';
-import { Tile } from '../components/PassCard.tsx';
+import { QrImage } from '../components/QrImage.tsx';
+import { isPassCode, recordScan } from '../components/scan.ts';
+import { useGateCode } from '../components/useGateCode.ts';
+import { useQrCamera } from '../components/useQrCamera.ts';
 import { usePolling, useWakeLock } from '../hooks.ts';
 import { useSession } from '../session.tsx';
 
 type Outcome = { kind: 'ok'; result: ScanResult } | { kind: 'error'; message: string };
 
-const cameraPossible = () => window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
 const FACING_KEY = 'mp.gate.facing';
 
 /** The guard's screen: scan the QR on a resident's phone, see who went in or out. */
@@ -22,9 +23,6 @@ export function Gate() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [checking, setChecking] = useState(false);
   const [typed, setTyped] = useState('');
-  const [cameraNote, setCameraNote] = useState<string | null>(
-    cameraPossible() ? null : 'The camera needs a secure (https) connection. Type the code from their phone instead.',
-  );
   const [facing, setFacing] = useState<'environment' | 'user'>(() => (localStorage.getItem(FACING_KEY) === 'user' ? 'user' : 'environment'));
   const [fullscreen, setFullscreen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -46,7 +44,7 @@ export function Gate() {
       setChecking(true);
       clearTimeout(outcomeTimer.current);
       try {
-        const result = await post<ScanResult>('/gate/scan', { code });
+        const result = await recordScan(code);
         navigator.vibrate?.(80);
         setOutcome({ kind: 'ok', result });
         setTyped('');
@@ -63,32 +61,13 @@ export function Gate() {
     [loadActivity],
   );
 
-  useEffect(() => {
-    if (!cameraPossible()) return;
-    let scanner: QrScanner | null = null;
-    let cancelled = false;
-    (async () => {
-      const { default: Scanner } = await import('qr-scanner');
-      if (cancelled || !videoRef.current) return;
-      scanner = new Scanner(
-        videoRef.current,
-        ({ data }) => {
-          if (data.startsWith('MPPASS:')) void check(data);
-        },
-        { preferredCamera: facing, maxScansPerSecond: 6, returnDetailedScanResult: true },
-      );
-      try {
-        await scanner.start();
-        setCameraNote(null);
-      } catch {
-        if (!cancelled) setCameraNote("Couldn't open the camera. Allow camera access, or type the code from their phone.");
-      }
-    })();
-    return () => {
-      cancelled = true;
-      scanner?.destroy();
-    };
-  }, [facing, check]);
+  const cameraNote = useQrCamera(
+    videoRef,
+    (text) => {
+      if (isPassCode(text)) void check(text);
+    },
+    facing,
+  );
 
   useEffect(() => {
     const onChange = () => setFullscreen(!!document.fullscreenElement);
@@ -131,21 +110,19 @@ export function Gate() {
           <h2 className="gate-headline">Scan a resident's pass</h2>
           <p className="gate-eyebrow">Ask them to open MyPoshtell and tap Show QR.</p>
 
-          {cameraPossible() && (
-            <div className={`viewfinder gate-viewfinder${cameraNote ? ' off' : ''}`}>
-              <video ref={videoRef} muted playsInline />
-              <div className="vf-corners" aria-hidden />
-              {checking && (
-                <div className="vf-busy">
-                  <LoaderCircle className="spin" size={28} /> Checking…
-                </div>
-              )}
-              <button type="button" className="vf-flip" onClick={flipCamera} aria-label="Switch camera" title="Switch camera">
-                <SwitchCamera size={20} />
-              </button>
-            </div>
-          )}
-          {cameraNote && <p className="gate-note">{cameraNote}</p>}
+          <div className={`viewfinder gate-viewfinder${cameraNote ? ' off' : ''}`}>
+            <video ref={videoRef} muted playsInline />
+            <div className="vf-corners" aria-hidden />
+            {checking && (
+              <div className="vf-busy">
+                <LoaderCircle className="spin" size={28} /> Checking…
+              </div>
+            )}
+            <button type="button" className="vf-flip" onClick={flipCamera} aria-label="Switch camera" title="Switch camera">
+              <SwitchCamera size={20} />
+            </button>
+          </div>
+          {cameraNote && <p className="gate-note">{cameraNote} You can also type the code from their phone.</p>}
 
           <form className="gate-type" onSubmit={submitTyped}>
             <label htmlFor="typed-code">Or type the 6-digit code under their QR</label>
@@ -167,6 +144,7 @@ export function Gate() {
         </section>
 
         <section className="gate-side">
+          <GateQr />
           <div className="tiles gate-stats">
             <Tile label="Out now" value={activity?.outNow ?? '–'} />
             <Tile label="Overdue" value={activity?.overdue ?? '–'} tone={activity?.overdue ? 'danger' : undefined} />
@@ -180,6 +158,30 @@ export function Gate() {
       </div>
 
       {outcome && <OutcomeBanner outcome={outcome} onClose={() => setOutcome(null)} />}
+    </div>
+  );
+}
+
+/** Residents using the web app scan this instead of showing their own QR. */
+function GateQr() {
+  const { code, error, missing } = useGateCode();
+  if (missing) return null;
+  return (
+    <section className="card gate-qr">
+      <QrImage text={code?.qr ?? null} className="gate-qr-image" />
+      <div>
+        <h3>Gate QR</h3>
+        <p>{error ?? 'Residents scan this from My Passes to go out or return. It changes by itself.'}</p>
+      </div>
+    </section>
+  );
+}
+
+function Tile({ label, value, tone }: { label: string; value: ReactNode; tone?: 'danger' }) {
+  return (
+    <div className={`tile${tone ? ` ${tone}` : ''}`}>
+      <span className="tile-label">{label}</span>
+      <span className="tile-value">{value}</span>
     </div>
   );
 }

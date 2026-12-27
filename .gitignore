@@ -5,3 +5,8 @@ data/
 .env
 .DS_Store
 dist-apk/
+
+# Local working notes and the original app: never commit
+DEVLOG.md
+devlog.md
+*.xapk

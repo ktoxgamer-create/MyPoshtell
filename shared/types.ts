@@ -22,6 +22,12 @@ export interface Me {
   mustChangePassword: boolean;
   /** Profile picture as a data: URL, or null. */
   avatar: string | null;
+  // The next four are missing until the live database has run the current schema.sql.
+  phone?: string | null;
+  parentPhone?: string | null;
+  createdAt?: number;
+  /** Residents only: their hostel application, for the home page. Fees in rupees. */
+  application?: { no: string; year: number; fees: { hostel?: number; deposit?: number; mess?: number } | null };
 }
 
 export interface Person {
@@ -46,6 +52,12 @@ export interface Pass {
   remarks: string | null;
   /** As entered on the request; when empty, the resident's parentPhone is the contact. */
   emergencyContact: string | null;
+  // The next three are missing until the live database has run the current schema.sql.
+  /** The parent's step is a placeholder: it turns APPROVED when the office approves. NA: this pass type has none. */
+  parentApproval?: 'NA' | 'PENDING' | 'APPROVED';
+  parentApprovalOn?: number | null;
+  /** The code on the generated pass; only in the resident's own list. */
+  passCode?: string;
   decidedAt: number | null;
   decidedBy: string | null;
   createdAt: number;
@@ -105,6 +117,13 @@ export interface ScanResult {
   direction: 'out' | 'in';
   /** The resident's profile picture, if they added one. */
   avatar: string | null;
+}
+
+/** The rotating QR on the gate's screen, which residents scan. */
+export interface GateCode {
+  qr: string;
+  expiresInMs: number;
+  periodMs: number;
 }
 
 export interface NewPassInput {

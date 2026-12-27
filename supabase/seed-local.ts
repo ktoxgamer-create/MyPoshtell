@@ -36,6 +36,9 @@ export async function seedLocal({ db }: LocalBackend): Promise<void> {
       v,
     );
 
+  await db.query(`update app.users set parent_phone = '90000 00001' where id = $1`, [ids.demo]);
+  await db.query(`update app.users set parent_phone = '90000 00002' where id = $1`, [ids.riya]);
+
   // Yesterday's trip, already completed.
   const yOut = roundTo5(now - 26 * H);
   const done = await insert([ids.demo, 'day_out', 'Bengaluru', 'Family visit', yOut, yOut + 6 * H, 'returned', true, now, office,
@@ -45,14 +48,19 @@ export async function seedLocal({ db }: LocalBackend): Promise<void> {
     doneId, ids.demo, ids.gate, yOut + 10 * 60_000, yOut + 5.5 * H,
   ]);
 
-  // Approved and ready to use now. Late in the evening a 4-hour trip crosses midnight, so it needs a Night Out Pass.
+  // Approved and ready to use now.
   const out = roundTo5(now + 10 * 60_000);
-  const sameDay = await db.query<{ same: boolean }>(`select app.local_ts($1)::date = app.local_ts($2)::date as same`, [out, out + 4 * H]);
-  await insert([ids.demo, sameDay.rows[0]!.same ? 'day_out' : 'night_out', 'Harohalli', 'Shopping', out, out + 4 * H, 'approved', true, now,
-    office, now - 20 * 60_000, null, null, now - H]);
+  await insert([ids.demo, 'day_out', 'Harohalli', 'Shopping', out, out + 4 * H, 'approved', true, now, office, now - 20 * 60_000, null, null, now - H]);
+
+  // Turned down last week.
+  const lOut = roundTo5(now - 8 * 24 * H);
+  const no = await insert([ids.demo, 'medical', 'Apollo Clinic', 'Check-up', lOut, lOut + 3 * H, 'rejected', false, now, office, lOut - H, null, null, lOut - 5 * H]);
+  await db.query(`update app.passes set remarks = 'Please visit the campus clinic first.' where id = $1`, [no.rows[0]!.id]);
 
   // Waiting for the office.
   const rOut = roundTo5(now + 3 * H);
-  await insert([ids.riya, 'night_out', 'Mysuru', 'Family visit', rOut, rOut + 30 * H, 'pending', false, now, null, null, null, null,
-    now - 15 * 60_000]);
+  const asked = now - 15 * 60_000;
+  await insert([ids.riya, 'night_out', 'Mysuru', 'Family visit', rOut, rOut + 20 * H, 'pending', false, now, null, null, null, null, asked]);
+  await insert([ids.demo, 'leave', 'Chennai', "Sister's wedding", rOut + 72 * H, rOut + 140 * H, 'pending', false, now, null, null, null, null, asked]);
+  await db.query(`update app.passes set parent_approval = 'PENDING' where type <> 'day_out' and status in ('pending', 'rejected')`);
 }
