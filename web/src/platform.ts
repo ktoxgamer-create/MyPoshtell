@@ -26,7 +26,11 @@ export type UiMode = 'classic' | 'android';
 
 function pickUi(): UiMode {
   const asked = new URLSearchParams(location.search).get('ui');
-  if (asked === 'android' || asked === 'classic') localStorage.setItem('mp.ui', asked);
+  if (asked === 'android' || asked === 'classic') {
+    localStorage.setItem('mp.ui', asked);
+    // Off the address again, so it doesn't override the switch button later.
+    history.replaceState(history.state, '', location.pathname + location.hash);
+  }
   const saved = localStorage.getItem('mp.ui');
   if (saved === 'android' || saved === 'classic') return saved;
   return Capacitor.getPlatform() === 'android' ? 'android' : 'classic';
@@ -37,8 +41,5 @@ export const ui: UiMode = pickUi();
 /** Flips between the Android and the iOS/web look and reloads. */
 export function switchUi() {
   localStorage.setItem('mp.ui', ui === 'android' ? 'classic' : 'android');
-  // Drop a ?ui= from the address so it doesn't override the new choice. Going to the same address
-  // with only a #route would not reload the page, so reload explicitly in that case.
-  if (location.search) location.replace(location.pathname + location.hash);
-  else location.reload();
+  location.reload();
 }

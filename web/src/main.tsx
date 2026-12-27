@@ -11,18 +11,23 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router';
 import { App } from './App.tsx';
+import { BackStack, startBackStack } from './backStack.tsx';
 import { ui } from './platform.ts';
 import { ToastProvider } from './toast.tsx';
 
 document.documentElement.dataset.ui = ui;
 if (ui === 'android') document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#FFFFFF');
 
+startBackStack();
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <HashRouter>
-      <ToastProvider>
-        <App />
-      </ToastProvider>
+      <BackStack>
+        <ToastProvider>
+          <App />
+        </ToastProvider>
+      </BackStack>
     </HashRouter>
   </StrictMode>,
 );
