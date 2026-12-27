@@ -40,7 +40,5 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Scanning the gate QR uses the camera from inside the web view. -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- "Download Gate Pass" on Android 9 and older; newer versions need no permission. -->
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

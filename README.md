@@ -25,12 +25,11 @@ There are two looks, with a switch button in the app: the **Android** look (`web
 `android.css`) and the **web** look (`web/src/pages/resident`, `web.css`). They share the data, the rules
 (`shared/`) and the sign-in.
 
-At the gate, either phone can do the scanning:
+At the gate, the resident opens their pass and scans the QR on the gate's screen (**Show Gate QR** on the security
+desk in the Android look, or the gate page in the web look). That code changes by itself every 30 seconds.
 
-- The guard scans the resident's pass. The Android look shows the pass's own code, which can be saved as a
-  picture; the web look shows one that changes every 30 seconds, with 6 digits to type if it can't be read.
-  A saved picture still works only once out and once in, on the pass's out date.
-- The resident scans the gate's QR (web look), which changes by itself.
+In the web look the resident can also show their own QR, which changes every 30 seconds, for the guard to scan. It has
+6 digits to type if it can't be read. If neither works, the office can mark a pass out or in by hand.
 
 All codes are signed in the database (HMAC). The "Parent approval" step is a placeholder: it turns to
 approved when the office approves the pass.
@@ -42,8 +41,8 @@ Open the project's **SQL Editor**, paste all of `supabase/schema.sql` and run it
 
 Running the file again later is safe. It updates the functions and keeps the data, accounts and passwords.
 **Run it again after updating to 1.2.0:** until then the app works, but without tower, bed and move-in/out
-details, editing your own details and deleting pass history (and, coming from before 1.1.0, without the pass
-download, the gate's QR, the confirm step when scanning, and the parent and payment details).
+details, editing your own details and deleting pass history (and, coming from before 1.1.0, without the
+gate's QR, the confirm step when scanning, and the parent and payment details).
 
 Residents and the office can both edit a resident's details. When a resident deletes a finished pass it only
 leaves their own list; the office's history keeps it. The warden names and housekeeping times are fixed in

@@ -182,6 +182,11 @@
   white-space: nowrap;
 }
 
+.m-appbar.plain {
+  background: var(--bg);
+  color: #000;
+}
+
 .m-appbar.start {
   justify-content: flex-start;
 }
@@ -1205,7 +1210,8 @@ textarea.m-input {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 24px;
+  padding: 24px 24px 4px;
+  border: 1px solid var(--border);
   border-radius: 14px;
   background: #fff;
   text-align: center;
@@ -1238,13 +1244,15 @@ textarea.m-input {
 }
 
 .m-pass h2 {
+  color: var(--tone);
   font-size: calc(20 * var(--u));
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .m-pass-message {
-  margin: 8px 0 20px;
+  margin: 8px 0 0;
   color: var(--text-2);
+  letter-spacing: 0.25px;
 }
 
 .m-pass-qr {
@@ -1292,7 +1300,7 @@ textarea.m-input {
   display: flex;
   align-items: center;
   width: 100%;
-  margin: 20px 0;
+  margin: 24px 0 20px;
 }
 
 .m-pass-times > div {
@@ -1310,22 +1318,82 @@ textarea.m-input {
 }
 
 .m-pass-times small {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: calc(10 * var(--u));
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.5px;
 }
 
 .m-pass-times b {
   margin-top: 4px;
   font-size: calc(16 * var(--u));
-  font-weight: 800;
+  font-weight: 500;
 }
 
 .m-pass-footer {
-  margin-top: 16px;
   color: var(--text-2);
+  margin: 0 -4px;
   font-size: calc(12 * var(--u));
+  letter-spacing: 0.3px;
+  text-align: center;
+}
+
+.m-log {
+  padding: 16px 16px 20px;
+  color: #000;
+}
+
+.m-card.m-log h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: calc(16 * var(--u));
+  font-weight: 500;
+}
+
+.m-log h3 .m-icon {
+  color: var(--orange);
+}
+
+.m-log ol {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.m-log li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: calc(20 * var(--u));
+}
+
+.m-log li .m-icon {
+  flex: none;
+  color: var(--text-2);
+}
+
+.m-log li.done .m-icon {
+  color: #6baa75;
+}
+
+.m-log li b {
+  flex: 1;
+  font-size: calc(14 * var(--u));
+  font-weight: 500;
+}
+
+.m-log li small {
+  flex: none;
+  color: var(--text-2);
+  font-size: calc(11 * var(--u));
+  letter-spacing: 0.25px;
+  white-space: pre;
+}
+
+.m-app .m-btn.m-gatescan {
+  font-size: calc(16 * var(--u));
 }
 
 .m-detail-top {

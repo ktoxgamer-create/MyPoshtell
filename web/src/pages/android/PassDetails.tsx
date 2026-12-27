@@ -1,4 +1,4 @@
-// "Gate Pass Details": the generated pass with its QR code once approved, otherwise where the request is.
+// One gate pass: once approved, its log and the button to scan the gate's QR; before that, where the request is.
 
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
@@ -6,17 +6,17 @@ import { passType } from '../../../../shared/rules.ts';
 import type { Pass } from '../../../../shared/types.ts';
 import { errorMessage, post } from '../../api.ts';
 import { QrImage } from '../../components/QrImage.tsx';
+import { canScanGate } from '../../components/useGateScan.ts';
 import { usePassQr } from '../../components/usePassQr.ts';
 import { usePolling } from '../../hooks.ts';
-import { isApp } from '../../platform.ts';
-import { savePass } from '../../savePass.ts';
 import { useToast } from '../../toast.tsx';
 import { useSession } from '../../session.tsx';
 import { hasStay } from '../../stay.ts';
-import { isFinished } from '../resident/passActions.ts';
+import { isFinished, usePassActions } from '../resident/passActions.ts';
 import { useResident } from '../resident/ResidentLayout.tsx';
 import { DeleteDialog } from './DeleteDialog.tsx';
 import { clock, fullDate, longDate, shortDate, stepDate } from './format.ts';
+import { GateScan } from './GateScan.tsx';
 import type { MaterialIcon } from './icons.ts';
 import { AppBar, Dialog, Empty, Icon, LoadError, Loading, Spinner } from './kit.tsx';
 import { STATUS_LABEL, TYPE_ICON, shownStatus, trackingId, whatsappUrl } from './passInfo.ts';
@@ -29,17 +29,18 @@ export function PassDetails() {
   const [deleting, setDeleting] = useState(false);
   const canDelete = hasStay(useSession().user);
   // While a pass is in use the screen follows the guard's scan; a request follows the office's decision.
+  const generated = !!pass && ['approved', 'out', 'returned'].includes(pass.status);
   const live = pass?.status === 'approved' || pass?.status === 'out';
   usePolling(reload, live ? 3000 : 12_000);
 
   return (
     <>
-      <AppBar title="Gate Pass Details" onBack={() => navigate('/requests')} />
+      <AppBar title={generated ? 'Gate Pass' : 'Gate Pass Details'} plain={generated} onBack={() => navigate('/requests')} />
       <main className="m-details">
         {!pass && error && <LoadError message={error} onRetry={() => void reload()} />}
         {!passes && !error && <Loading />}
         {passes && !pass && <Empty icon="exit_to_app">Gate pass not found.</Empty>}
-        {pass && (live || pass.status === 'returned' ? <GeneratedPass pass={pass} now={now} /> : <PassRequest pass={pass} now={now} reload={reload} />)}
+        {pass && (generated ? <GeneratedPass pass={pass} now={now} /> : <PassRequest pass={pass} now={now} reload={reload} />)}
         {pass && canDelete && isFinished(pass) && (
           <button type="button" className="m-btn danger m-round" onClick={() => setDeleting(true)}>
             <Icon name="delete_outline_rounded" size={20} /> Delete from History
@@ -67,7 +68,7 @@ function faceOf(pass: Pass, now: number): Face {
         icon: 'warning_amber_rounded',
         title: 'Return Overdue',
         message: 'You have not returned by the expected time.',
-        footer: 'Please report to the warden immediately.',
+        footer: 'Please report to the warden immediately. Tap "Scan Gate QR" and scan the code at the gate when you return.',
       };
     case 'out':
       return {
@@ -75,7 +76,7 @@ function faceOf(pass: Pass, now: number): Face {
         icon: 'logout_rounded',
         title: 'Out of Hostel',
         message: `Exited on ${fullDate(pass.actualOutAt ?? pass.outAt)}.`,
-        footer: 'You are currently outside the hostel.',
+        footer: 'Tap "Scan Gate QR" and scan the code at the gate when you return to the hostel.',
       };
     case 'returned':
       return {
@@ -91,22 +92,71 @@ function faceOf(pass: Pass, now: number): Face {
         icon: 'check',
         title: 'Gate Pass Generated',
         message: 'Gate pass completed. You are authorized to leave the premises.',
-        footer: 'Please show this QR code at the security desk when leaving the hostel.',
+        footer: 'Tap "Scan Gate QR" below and scan the code at the gate when leaving the hostel.',
       };
   }
 }
 
 function GeneratedPass({ pass, now }: { pass: Pass; now: number }) {
   const face = faceOf(pass, now);
+  const { scanned } = usePassActions();
+  const [scanning, setScanning] = useState(false);
+  const usable = pass.status !== 'returned';
+  const canScan = canScanGate(pass);
   return (
-    <section className={`m-pass f-${face.tone}`}>
-      <span className="m-pass-icon">
-        <Icon name={face.icon} size={36} />
-      </span>
-      <h2>{face.title}</h2>
-      <p className="m-pass-message">{face.message}</p>
-      {pass.status === 'returned' ? <PassTimes pass={pass} /> : <PassQrArea pass={pass} />}
-      <p className="m-pass-footer">{face.footer}</p>
+    <>
+      <section className={`m-pass f-${face.tone}`}>
+        <span className="m-pass-icon">
+          <Icon name={face.icon} size={36} />
+        </span>
+        <h2>{face.title}</h2>
+        <p className="m-pass-message">{face.message}</p>
+        {usable && !canScan && <PassQrArea pass={pass} />}
+        <PassTimes pass={pass} />
+      </section>
+      <PassLog pass={pass} />
+      {usable && canScan && (
+        <button type="button" className="m-btn outlined m-round m-gatescan" onClick={() => setScanning(true)}>
+          <Icon name="qr_code_scanner_rounded" size={20} /> {pass.status === 'out' ? 'Scan Gate QR on return' : 'Scan Gate QR to go OUT'}
+        </button>
+      )}
+      <p className="m-pass-footer">{usable && !canScan ? 'Please show this QR code at the security desk.' : face.footer}</p>
+      {scanning && usable && (
+        <GateScan
+          pass={pass}
+          onClose={() => setScanning(false)}
+          onDone={(done, direction) => {
+            setScanning(false);
+            scanned(done, direction);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function PassLog({ pass }: { pass: Pass }) {
+  const steps: [string, number | null | undefined][] = [
+    ['Pass created', pass.createdAt],
+    ['Warden approved', pass.decidedAt],
+    ['Checked out (left hostel)', pass.actualOutAt],
+    ['Checked in (returned)', pass.actualInAt],
+  ];
+  if (pass.parentApproval === 'APPROVED') steps.splice(1, 0, ['Parent approved', pass.parentApprovalOn]);
+  return (
+    <section className="m-card m-log">
+      <h3>
+        <Icon name="history" size={18} /> Pass Log
+      </h3>
+      <ol>
+        {steps.map(([title, at]) => (
+          <li key={title} className={at ? 'done' : undefined}>
+            <Icon name={at ? 'check_circle' : 'radio_button_unchecked'} size={18} />
+            <b>{title}</b>
+            <small>{at ? stepDate(at) : 'Pending'}</small>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
@@ -127,45 +177,17 @@ function PassTimes({ pass }: { pass: Pass }) {
   );
 }
 
+/** Only for a database that can't check the gate's QR yet (a schema.sql from before 1.1.0): the guard scans this instead. */
 function PassQrArea({ pass }: { pass: Pass }) {
-  const { text, rotating, error } = usePassQr(pass, true);
-  const toast = useToast();
-  const [saving, setSaving] = useState(false);
-
-  async function download() {
-    if (!text) return;
-    setSaving(true);
-    try {
-      await savePass(pass, text);
-      toast(isApp ? 'Gate pass saved to your gallery.' : 'Gate pass downloaded.', 'ok', 'Saved');
-    } catch {
-      toast('Could not download gate pass. Please try again.', 'error', 'Download Failed');
-    } finally {
-      setSaving(false);
-    }
-  }
-
+  const { code, error } = usePassQr(pass);
   return (
     <>
-      <div className="m-pass-qr">{text ? <QrImage text={text} dark="#000000" /> : <Spinner size={36} />}</div>
+      <div className="m-pass-qr">{code ? <QrImage text={code.qr} dark="#000000" /> : <Spinner size={36} />}</div>
       {error && <p className="m-pass-error">{error}</p>}
-      {rotating && (
+      {code && (
         <p className="m-pass-code">
-          Code {rotating.short.slice(0, 3)} {rotating.short.slice(3)}
+          Code {code.short.slice(0, 3)} {code.short.slice(3)}
         </p>
-      )}
-      <PassTimes pass={pass} />
-      {/* A code that changes every 30 seconds would be useless as a saved picture. */}
-      {!rotating && (
-        <button type="button" className="m-btn primary m-round" onClick={() => void download()} disabled={saving || !text}>
-          {saving ? (
-            <Spinner />
-          ) : (
-            <>
-              <Icon name="download_rounded" size={20} /> Download Gate Pass
-            </>
-          )}
-        </button>
       )}
     </>
   );

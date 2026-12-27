@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { Pass } from '../../../../shared/types.ts';
 import { GateScanner } from '../../components/GateScanner.tsx';
 import { PassCard } from '../../components/PassCard.tsx';
+import { canScanGate } from '../../components/useGateScan.ts';
 import { PassQrSheet } from '../../components/PassQrSheet.tsx';
 import { ConfirmButton, ErrorBanner, LoadingCards } from '../../components/ui.tsx';
 import { useSession } from '../../session.tsx';
@@ -33,8 +34,7 @@ export function MyPasses() {
       {passes.map((pass) => {
         const usable = pass.status === 'approved' || pass.status === 'out';
         const out = pass.status === 'out';
-        // Scanning the gate's QR needs the current schema.sql, which is also what sends parentApproval.
-        const canScan = pass.parentApproval !== undefined;
+        const canScan = canScanGate(pass);
         return (
           <PassCard key={pass.id} pass={pass} now={now}>
             {usable && canScan && (

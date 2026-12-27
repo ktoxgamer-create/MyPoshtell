@@ -29,9 +29,9 @@ export function Loading() {
   );
 }
 
-export function AppBar({ title, onBack, action, start }: { title: string; onBack?: () => void; action?: ReactNode; start?: boolean }) {
+export function AppBar({ title, onBack, action, start, plain }: { title: string; onBack?: () => void; action?: ReactNode; start?: boolean; plain?: boolean }) {
   return (
-    <header className={`m-appbar${start ? ' start' : ''}`}>
+    <header className={`m-appbar${start ? ' start' : ''}${plain ? ' plain' : ''}`}>
       {onBack && (
         <button type="button" className="m-iconbtn m-appbar-back" onClick={onBack} aria-label="Back">
           <Icon name="arrow_back" />
