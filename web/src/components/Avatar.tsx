@@ -1,9 +1,11 @@
-import { Camera, ImagePlus, LoaderCircle, Trash2, X } from 'lucide-react';
+import { Camera, ImagePlus, LoaderCircle, Trash2, UserRoundPen, X } from 'lucide-react';
 import { useRef, useState, type ChangeEvent } from 'react';
+import { Link } from 'react-router';
 import type { Me } from '../../../shared/types.ts';
 import { errorMessage, post } from '../api.ts';
 import { useSession } from '../session.tsx';
 import { useToast } from '../toast.tsx';
+import { canEditDetails } from './StayFields.tsx';
 
 /** A person's profile picture, or the first letter of their name when they have none. */
 export function Avatar({ name, src, className = 'avatar' }: { name: string; src?: string | null; className?: string }) {
@@ -69,7 +71,7 @@ export function useProfilePhoto() {
   return { user, busy, fileInput, choose: () => input.current?.click(), remove: () => void save(null) };
 }
 
-/** The sheet that opens from the avatar in the header. */
+/** The sheet that opens from the avatar in the header of a resident's home page: their photo and their details. */
 export function ProfilePhotoSheet({ onClose }: { onClose: () => void }) {
   const { user, busy, fileInput, choose, remove } = useProfilePhoto();
   return (
@@ -87,6 +89,11 @@ export function ProfilePhotoSheet({ onClose }: { onClose: () => void }) {
         <button type="button" className="btn btn-primary" onClick={choose} disabled={busy}>
           <ImagePlus size={20} /> {user.avatar ? 'Change photo' : 'Add a photo'}
         </button>
+        {canEditDetails(user) && (
+          <Link to="/details" className="btn btn-outline" onClick={onClose}>
+            <UserRoundPen size={20} /> Edit details
+          </Link>
+        )}
         {user.avatar && (
           <button type="button" className="btn btn-quiet photo-remove" onClick={remove} disabled={busy}>
             <Trash2 size={18} /> Remove photo

@@ -1,7 +1,6 @@
-import { Check, ChevronRight, DoorOpen, IndianRupee, Smartphone, UserRoundPen } from 'lucide-react';
+import { Check, ChevronRight, DoorOpen, IndianRupee, Smartphone } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { canEditDetails } from '../../components/StayFields.tsx';
 import { QrImage } from '../../components/QrImage.tsx';
 import { isApp } from '../../platform.ts';
 import { useSession } from '../../session.tsx';
@@ -68,19 +67,6 @@ export function ResidentHome() {
         </div>
         <ChevronRight size={16} />
       </Link>
-
-      {canEditDetails(user) && (
-        <Link to="/details" className="w-card w-linkcard">
-          <span>
-            <UserRoundPen size={18} />
-          </span>
-          <div>
-            <b>My Details</b>
-            <small>Edit your name, room, dates and phone numbers</small>
-          </div>
-          <ChevronRight size={16} />
-        </Link>
-      )}
 
       <section>
         <h3 className="w-title">Approval Pipeline</h3>

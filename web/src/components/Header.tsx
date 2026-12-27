@@ -10,7 +10,7 @@ interface Props {
   onRefresh?: () => void;
   refreshing?: boolean;
   extra?: ReactNode;
-  /** Show the signed-in person's photo (or initial), which opens their profile photo settings. */
+  /** Show the signed-in person's photo (or initial), which opens their photo and details. */
   avatar?: boolean;
 }
 
@@ -28,7 +28,7 @@ export function Header({ subtitle, onRefresh, refreshing, extra, avatar }: Props
       <div className="top-actions">
         {extra}
         {avatar && (
-          <button type="button" className="avatar-btn" onClick={() => setPhoto(true)} aria-label="Profile photo" title={user.name}>
+          <button type="button" className="avatar-btn" onClick={() => setPhoto(true)} aria-label="Profile photo and details" title={user.name}>
             <Avatar name={user.name} src={user.avatar} className="avatar header-avatar" />
           </button>
         )}

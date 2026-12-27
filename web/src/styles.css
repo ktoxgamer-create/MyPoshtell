@@ -1713,6 +1713,10 @@ button.gate-flash {
   width: 100%;
 }
 
+.photo-sheet-inner .btn + .btn {
+  margin-top: 4px;
+}
+
 .photo-sheet-close {
   position: absolute;
   top: 12px;
