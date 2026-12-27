@@ -315,6 +315,13 @@
   text-underline-offset: 2px;
 }
 
+.w-note {
+  margin: 0;
+  color: var(--slate-light);
+  font-size: 12px;
+  text-align: center;
+}
+
 .w-empty {
   display: flex;
   flex-direction: column;

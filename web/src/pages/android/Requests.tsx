@@ -1,10 +1,14 @@
 // The "Book" tab: gate pass, complaint and visitor requests.
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
 import { passType } from '../../../../shared/rules.ts';
 import type { Pass } from '../../../../shared/types.ts';
+import { useSession } from '../../session.tsx';
+import { hasStay } from '../../stay.ts';
+import { isFinished } from '../resident/passActions.ts';
 import { useResident } from '../resident/ResidentLayout.tsx';
+import { DeleteDialog } from './DeleteDialog.tsx';
 import { shortDate, tileDate } from './format.ts';
 import type { MaterialIcon } from './icons.ts';
 import { AppBar, Empty, Icon, LoadError, Loading } from './kit.tsx';
@@ -21,10 +25,10 @@ const IN_FILTER: Record<Filter, (p: Pass) => boolean> = {
   Cancelled: (p) => p.status === 'cancelled',
 };
 
-function RequestsHeader() {
+function RequestsHeader({ action }: { action?: ReactNode }) {
   return (
     <>
-      <AppBar title="Requests" start />
+      <AppBar title="Requests" start action={action} />
       <nav className="m-tabs">
         <NavLink to="/requests" end>
           Gate Pass
@@ -39,11 +43,22 @@ function RequestsHeader() {
 export function GatePassList() {
   const { passes, error, reload } = useResident();
   const [filter, setFilter] = useState<Filter>('All');
+  const [deleting, setDeleting] = useState(false);
+  const canDelete = hasStay(useSession().user) && !!passes?.some(isFinished);
   const shown = passes?.filter(IN_FILTER[filter]) ?? [];
 
   return (
     <>
-      <RequestsHeader />
+      <RequestsHeader
+        action={
+          canDelete && (
+            <button type="button" className="m-iconbtn" onClick={() => setDeleting(true)} aria-label="Delete gate pass history" title="Delete gate pass history">
+              <Icon name="delete_outline_rounded" />
+            </button>
+          )
+        }
+      />
+      {deleting && <DeleteDialog onClose={() => setDeleting(false)} />}
       <div className="m-chips">
         {FILTERS.map((f) => (
           <button key={f} type="button" className="m-chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>

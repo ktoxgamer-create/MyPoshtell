@@ -36,7 +36,7 @@ export async function seedLocal({ db }: LocalBackend): Promise<void> {
       v,
     );
 
-  await db.query(`update app.users set parent_phone = '90000 00001' where id = $1`, [ids.demo]);
+  await db.query(`update app.users set parent_phone = '90000 00001', tower = 'Tower - 1', bed = 'B', move_in = '2026-08-03', move_out = '2027-05-28' where id = $1`, [ids.demo]);
   await db.query(`update app.users set parent_phone = '90000 00002' where id = $1`, [ids.riya]);
 
   // Yesterday's trip, already completed.

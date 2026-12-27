@@ -2,9 +2,11 @@ import { Copy, Search, UserPlus, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { Role, UserRecord } from '../../../../shared/types.ts';
 import { errorMessage, patch, post } from '../../api.ts';
+import { StayFields, stayBody, stayValues } from '../../components/StayFields.tsx';
 import { ConfirmButton, ErrorBanner, LoadingCards, SectionLabel } from '../../components/ui.tsx';
 import { useResource } from '../../hooks.ts';
 import { useSession } from '../../session.tsx';
+import { bedName, hasStay, roomName, towerName } from '../../stay.ts';
 import { useToast } from '../../toast.tsx';
 import { useAdmin } from './AdminLayout.tsx';
 
@@ -25,6 +27,9 @@ const suggestUsername = (name: string) =>
     .replace(/[^a-z0-9._-]/g, '')
     .slice(0, 32);
 
+/** "Tower - 5 · Room 312 · Bed C" */
+const whereabouts = (u: UserRecord) => [towerName(u.tower), roomName(u.unit), bedName(u.bed)].filter(Boolean).join(' · ');
+
 interface Credentials {
   name: string;
   username: string;
@@ -43,7 +48,7 @@ export function People() {
 
   const f = filter.trim().toLowerCase();
   const users = list.data.users.filter(
-    (u) => !f || u.name.toLowerCase().includes(f) || u.username.includes(f) || (u.unit ?? '').toLowerCase().includes(f),
+    (u) => !f || u.name.toLowerCase().includes(f) || u.username.includes(f) || whereabouts(u).toLowerCase().includes(f),
   );
 
   function saved(user: UserRecord) {
@@ -56,6 +61,7 @@ export function People() {
 
       {adding ? (
         <AddPerson
+          full={list.data.users.some(hasStay)}
           onCancel={() => setAdding(false)}
           onAdded={(user, password) => {
             saved(user);
@@ -139,12 +145,12 @@ function CredentialsCard({ credentials, onClose }: { credentials: Credentials; o
   );
 }
 
-function AddPerson({ onCancel, onAdded }: { onCancel: () => void; onAdded: (user: UserRecord, password: string) => void }) {
+function AddPerson({ full, onCancel, onAdded }: { full: boolean; onCancel: () => void; onAdded: (user: UserRecord, password: string) => void }) {
   const [role, setRole] = useState<Role>('resident');
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [usernameTouched, setUsernameTouched] = useState(false);
-  const [unit, setUnit] = useState('');
+  const [stay, setStay] = useState(stayValues());
   const [phone, setPhone] = useState('');
   const [parentPhone, setParentPhone] = useState('');
   const [password, setPassword] = useState(makePassword);
@@ -160,7 +166,7 @@ function AddPerson({ onCancel, onAdded }: { onCancel: () => void; onAdded: (user
         role,
         name,
         username,
-        unit: role === 'resident' ? unit : undefined,
+        ...(role === 'resident' && stayBody(stay, full)),
         phone,
         parentPhone: role === 'resident' ? parentPhone : undefined,
         password,
@@ -214,12 +220,7 @@ function AddPerson({ onCancel, onAdded }: { onCancel: () => void; onAdded: (user
           required
         />
       </label>
-      {role === 'resident' && (
-        <label className="field">
-          <span>Unit / flat</span>
-          <input className="input" value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="e.g. A-304" />
-        </label>
-      )}
+      {role === 'resident' && <StayFields values={stay} onChange={setStay} full={full} />}
       {role !== 'gate' && (
         <label className="field">
           <span>Phone (optional)</span>
@@ -270,7 +271,7 @@ function PersonRow({
   const { user: me } = useSession();
   const toast = useToast();
   const [name, setName] = useState(user.name);
-  const [unit, setUnit] = useState(user.unit ?? '');
+  const [stay, setStay] = useState(stayValues(user));
   const [phone, setPhone] = useState(user.phone ?? '');
   const [parentPhone, setParentPhone] = useState(user.parentPhone ?? '');
   const [busy, setBusy] = useState(false);
@@ -285,7 +286,7 @@ function PersonRow({
     e.preventDefault();
     setBusy(true);
     try {
-      await update(user.role === 'resident' ? { name, unit, phone, parentPhone } : { name, phone }, 'Saved.');
+      await update(user.role === 'resident' ? { name, phone, parentPhone, ...stayBody(stay, hasStay(user)) } : { name, phone }, 'Saved.');
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {
@@ -293,7 +294,7 @@ function PersonRow({
     }
   }
 
-  const meta = [user.username, user.unit, user.phone].filter(Boolean).join(' · ');
+  const meta = [user.username, whereabouts(user), user.phone].filter(Boolean).join(' · ');
 
   return (
     <div className={`person${open ? ' open' : ''}${user.active ? '' : ' inactive'}`}>
@@ -312,12 +313,7 @@ function PersonRow({
             <span>Name</span>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
           </label>
-          {user.role === 'resident' && (
-            <label className="field">
-              <span>Unit / flat</span>
-              <input className="input" value={unit} onChange={(e) => setUnit(e.target.value)} />
-            </label>
-          )}
+          {user.role === 'resident' && <StayFields values={stay} onChange={setStay} full={hasStay(user)} />}
           {user.role !== 'gate' && (
             <label className="field">
               <span>Phone</span>

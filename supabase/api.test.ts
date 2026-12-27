@@ -481,4 +481,62 @@ describe('admin', () => {
       'turned-off people are listed last',
     );
   });
+
+  test('personal details: the office and the person can set them, one at a time or together', async () => {
+    const admin = await signedIn('admin');
+    const res = await signedIn('res');
+    const stay = { tower: 'Tower - 5', unit: '312', bed: ' C ', moveIn: '2026-08-03', moveOut: '2027-05-28' };
+    const set = await admin.req('PATCH', `/admin/users/${ids.res}`, stay);
+    assert.equal(set.status, 200, JSON.stringify(set.body));
+    const me = (await res.req('GET', '/auth/me')).body.user;
+    assert.deepEqual([me.tower, me.unit, me.bed, me.moveIn, me.moveOut], ['Tower - 5', '312', 'C', '2026-08-03', '2027-05-28']);
+
+    const own = await res.req('POST', '/auth/profile', { name: 'New Name', bed: 'A', moveOut: '', username: 'hacker', role: 'admin', active: false });
+    assert.equal(own.status, 200, JSON.stringify(own.body));
+    const u = own.body.user;
+    assert.deepEqual([u.name, u.username, u.role, u.tower, u.bed, u.moveIn, u.moveOut], ['New Name', 'res', 'resident', 'Tower - 5', 'A', '2026-08-03', null]);
+    assert.equal((await res.req('GET', '/auth/me')).status, 200, 'still active');
+
+    for (const bad of [{ moveIn: '2026-02-31' }, { moveIn: 'soon' }, { moveOut: '2026-08-02' }, { name: ' ' }, { tower: 'x'.repeat(25) }]) {
+      assert.equal((await res.req('POST', '/auth/profile', bad)).status, 400, JSON.stringify(bad));
+    }
+    assert.equal((await client().req('POST', '/auth/profile', { name: 'X' })).status, 401);
+    assert.equal((await (await signedIn('gate')).req('POST', '/auth/profile', { name: 'X' })).status, 403);
+
+    const added = await admin.req('POST', '/admin/users', { name: 'Second', username: 'second', role: 'resident', password: 'temporary1', parentPhone: '900', ...stay });
+    assert.equal(added.body.user.bed, 'C');
+    assert.equal(added.body.user.parentPhone, '900');
+    assert.equal(added.body.user.moveOut, '2027-05-28');
+    const second = client();
+    await second.req('POST', '/auth/login', { username: 'second', password: 'temporary1' });
+    assert.equal((await second.req('POST', '/auth/profile', { name: 'X' })).status, 403, 'a new password comes first');
+    await admin.req('PATCH', `/admin/users/${ids.res}`, { name: 'RES', tower: null, unit: 'A-1', bed: null, moveIn: null, moveOut: null });
+  });
+
+  test('residents delete finished passes from their own history; the office keeps them', async () => {
+    const res = await signedIn('res');
+    const admin = await signedIn('admin');
+    const pass = await requestAndApprove(res);
+    const list = async () => (await res.req('GET', '/passes')).body.passes.map((p: Pass) => p.id);
+    assert.equal((await res.req('POST', `/passes/${pass.id}/delete`)).status, 409, 'approved passes stay');
+    assert.deepEqual((await res.req('POST', '/passes/delete-history')).body, { deleted: 0 });
+    await admin.req('POST', `/admin/passes/${pass.id}/mark-out`, {});
+    assert.equal((await res.req('POST', `/passes/${pass.id}/delete`)).status, 409, 'so do passes in use');
+    await admin.req('POST', `/admin/passes/${pass.id}/mark-in`, {});
+
+    assert.equal((await (await signedIn('res2')).req('POST', `/passes/${pass.id}/delete`)).status, 404, "not someone else's");
+    assert.deepEqual((await (await signedIn('res2')).req('POST', '/passes/delete-history')).body, { deleted: 0 });
+    assert.deepEqual(await list(), [pass.id]);
+    assert.deepEqual((await res.req('POST', `/passes/${pass.id}/delete`)).body, { deleted: 1 });
+    assert.deepEqual(await list(), []);
+    assert.equal((await res.req('POST', `/passes/${pass.id}/delete`)).status, 404);
+
+    const second = await requestAndApprove(res, clock + 24 * H);
+    const third = await requestAndApprove(res, clock + 48 * H);
+    await res.req('POST', `/passes/${second.id}/cancel`);
+    assert.deepEqual((await res.req('POST', '/passes/delete-history')).body, { deleted: 1 });
+    assert.deepEqual(await list(), [third.id]);
+    const history = (await admin.req('GET', '/admin/passes?view=history')).body.passes.map((p: Pass) => p.id);
+    assert.deepEqual(history.sort(), [pass.id, second.id, third.id].sort());
+  });
 });

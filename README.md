@@ -41,8 +41,13 @@ Open the project's **SQL Editor**, paste all of `supabase/schema.sql` and run it
 `office` username and a one-time password. Sign in with it and choose a new password.
 
 Running the file again later is safe. It updates the functions and keeps the data, accounts and passwords.
-**Run it again after updating to 1.1.0:** until then the app works, but without the pass download, the gate's
-QR, the confirm step when scanning, and the parent and payment details.
+**Run it again after updating to 1.2.0:** until then the app works, but without tower, bed and move-in/out
+details, editing your own details and deleting pass history (and, coming from before 1.1.0, without the pass
+download, the gate's QR, the confirm step when scanning, and the parent and payment details).
+
+Residents and the office can both edit a resident's details. When a resident deletes a finished pass it only
+leaves their own list; the office's history keeps it. The warden names and housekeeping times are fixed in
+`web/src/pages/android/hostel.ts`.
 
 The amounts under Payment Summary are samples. To change them:
 `update app.settings set value = '{"hostel":109000,"deposit":10000,"mess":94500}' where key = 'fees';`

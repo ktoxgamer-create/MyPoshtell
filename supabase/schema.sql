@@ -80,7 +80,14 @@ create table if not exists app.avatars (
 
 -- Changes since the first version (each safe to run again).
 alter table app.users add column if not exists parent_phone text;
+-- Where a resident stays (unit is the room number) and their move-in and move-out dates.
+alter table app.users add column if not exists tower text;
+alter table app.users add column if not exists bed text;
+alter table app.users add column if not exists move_in date;
+alter table app.users add column if not exists move_out date;
 alter table app.passes add column if not exists emergency_contact text;
+-- When the resident deleted this pass from their history. The office and the gate keep the record.
+alter table app.passes add column if not exists hidden_at bigint;
 alter table app.passes drop constraint if exists passes_type_check;
 alter table app.passes add constraint passes_type_check
   check (type in ('day_out', 'night_out', 'leave', 'medical', 'academic', 'commuter'));
@@ -183,6 +190,21 @@ begin
   return round((v #>> '{}')::numeric)::bigint;
 end $$;
 
+-- A date sent as "2026-08-03", or null when it is empty.
+create or replace function app.date_field(v jsonb, label text) returns date
+language plpgsql set search_path = '' as $$
+declare s text := app.field(v, label, 10, true);
+begin
+  if s is null then return null; end if;
+  if s !~ '^(19|20)\d\d-\d\d-\d\d$' then perform app.fail(400, label || ' must be a date.'); end if;
+  begin
+    return s::date;
+  exception when datetime_field_overflow or invalid_datetime_format then
+    perform app.fail(400, label || ' must be a date.');
+  end;
+  return null;
+end $$;
+
 create or replace function app.password_problem(pw jsonb) returns text
 language sql immutable set search_path = '' as $$
   select case
@@ -243,9 +265,14 @@ language sql stable set search_path = '' as $$
   from (select extract(year from app.local_ts(t) - interval '3 months')::int as y) x
 $$;
 
+create or replace function app.stay_json(u app.users) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object('tower', u.tower, 'bed', u.bed, 'moveIn', to_char(u.move_in, 'YYYY-MM-DD'), 'moveOut', to_char(u.move_out, 'YYYY-MM-DD'))
+$$;
+
 create or replace function app.me_json(u app.users) returns jsonb
 language sql stable set search_path = '' as $$
-  select jsonb_build_object('phone', u.phone, 'parentPhone', u.parent_phone, 'createdAt', u.created_at)
+  select jsonb_build_object('phone', u.phone, 'parentPhone', u.parent_phone, 'createdAt', u.created_at) || app.stay_json(u)
          || case when u.role = 'resident' then jsonb_build_object('application', jsonb_build_object(
               'no', 'Myposh/' || app.year_label(u.created_at) || '/' || lpad(u.id::text, 4, '0'),
               'year', extract(year from app.local_ts(u.created_at) - interval '3 months')::int,
@@ -259,7 +286,7 @@ create or replace function app.user_json(u app.users) returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object('id', u.id, 'name', u.name, 'username', u.username, 'role', u.role, 'unit', u.unit,
                             'phone', u.phone, 'parentPhone', u.parent_phone, 'active', u.active, 'mustChangePassword', u.must_change_password,
-                            'createdAt', u.created_at)
+                            'createdAt', u.created_at) || app.stay_json(u)
 $$;
 
 create or replace function app.person_json(user_id bigint) returns jsonb
@@ -492,6 +519,35 @@ begin
   return jsonb_build_object('user', app.me_json(me));
 end $$;
 
+-- Changes the personal details that are in the body and leaves the others alone.
+create or replace function app.set_details(p_user_id bigint, body jsonb) returns app.users
+language plpgsql set search_path = '' as $$
+declare u app.users;
+begin
+  select * into u from app.users where id = p_user_id for update;
+  if body ? 'name' then u.name := app.field(body -> 'name', 'Name', 80); end if;
+  if body ? 'phone' then u.phone := app.field(body -> 'phone', 'Phone', 24, true); end if;
+  if body ? 'parentPhone' then u.parent_phone := app.field(body -> 'parentPhone', 'Parent''s mobile', 24, true); end if;
+  if body ? 'tower' then u.tower := app.field(body -> 'tower', 'Tower', 24, true); end if;
+  if body ? 'unit' then u.unit := app.field(body -> 'unit', 'Room', 24, true); end if;
+  if body ? 'bed' then u.bed := app.field(body -> 'bed', 'Bed', 24, true); end if;
+  if body ? 'moveIn' then u.move_in := app.date_field(body -> 'moveIn', 'Move-in date'); end if;
+  if body ? 'moveOut' then u.move_out := app.date_field(body -> 'moveOut', 'Move-out date'); end if;
+  if u.move_out < u.move_in then perform app.fail(400, 'The move-out date must be after the move-in date.'); end if;
+  update app.users set name = u.name, phone = u.phone, parent_phone = u.parent_phone, tower = u.tower, unit = u.unit, bed = u.bed,
+                       move_in = u.move_in, move_out = u.move_out
+  where id = u.id;
+  return u;
+end $$;
+
+-- People can change their own details. A gate screen is shared, so the office names it.
+create or replace function app.r_profile(me app.users, body jsonb) returns jsonb
+language plpgsql set search_path = '' as $$
+begin
+  if me.role = 'gate' then perform app.fail(403, 'Ask the office to change this.'); end if;
+  return jsonb_build_object('user', app.me_json(app.set_details(me.id, body)));
+end $$;
+
 -- Sets the signed-in person's profile picture, or removes it when image is null.
 create or replace function app.r_avatar(me app.users, body jsonb, t bigint) returns jsonb
 language plpgsql set search_path = '' as $$
@@ -542,7 +598,7 @@ begin
   -- Someone who is out stays "out" until they scan back in, even past their return time.
   select x.id into clash from app.passes x
   where x.user_id = me.id and x.status in ('pending', 'approved', 'out') and x.out_at < v_return_by
-    and (case when x.status = 'out' then greatest(x.return_by, t) else x.return_by end) > out_at
+    and (case when x.status = 'out' then greatest(x.return_by, t) else x.return_by end) > v_out_at
   limit 1;
   if clash is not null then
     perform app.fail(409, 'You already have pass #' || clash || ' for that time. Cancel it or choose other times.');
@@ -558,9 +614,30 @@ create or replace function app.own_pass(me app.users, pass_id bigint) returns ap
 language plpgsql set search_path = '' as $$
 declare p app.passes;
 begin
-  select * into p from app.passes where id = pass_id and user_id = me.id for update;
+  select * into p from app.passes where id = pass_id and user_id = me.id and hidden_at is null for update;
   if p.id is null then perform app.fail(404, 'Pass not found.'); end if;
   return p;
+end $$;
+
+-- Takes one finished pass (or, without pass_id, all of them) out of the resident's own history.
+create or replace function app.r_delete_history(me app.users, pass_id bigint, t bigint) returns jsonb
+language plpgsql set search_path = '' as $$
+declare
+  p app.passes;
+  n int;
+begin
+  perform app.expire_stale(t);
+  if pass_id is not null then
+    p := app.own_pass(me, pass_id);
+    if p.status not in ('rejected', 'cancelled', 'returned', 'expired') then
+      perform app.fail(409, 'This pass is still in use. Only finished passes can be deleted.');
+    end if;
+  end if;
+  update app.passes x set hidden_at = t
+  where x.user_id = me.id and x.hidden_at is null and x.status in ('rejected', 'cancelled', 'returned', 'expired')
+    and (pass_id is null or x.id = pass_id);
+  get diagnostics n = row_count;
+  return jsonb_build_object('deleted', n);
 end $$;
 
 -- ---------------------------------------------------------------- routes: gate
@@ -762,9 +839,6 @@ declare
   v_name text := app.field(body -> 'name', 'Name', 80);
   uname text := lower(coalesce(app.field(body -> 'username', 'Username', 32), ''));
   v_role text := body ->> 'role';
-  v_unit text := app.field(body -> 'unit', 'Unit', 24, true);
-  v_phone text := app.field(body -> 'phone', 'Phone', 24, true);
-  v_parent_phone text := app.field(body -> 'parentPhone', 'Parent''s mobile', 24, true);
   problem text := app.password_problem(body -> 'password');
   u app.users;
 begin
@@ -774,11 +848,8 @@ begin
   if v_role is null or v_role not in ('resident', 'admin', 'gate') then perform app.fail(400, 'Choose a role.'); end if;
   if problem is not null then perform app.fail(400, problem); end if;
   if exists (select 1 from app.users where username = uname) then perform app.fail(409, 'That username is already taken.'); end if;
-  u := app.create_user(uname, v_name, v_role, body ->> 'password', v_unit, v_phone, v_role <> 'gate');
-  if v_parent_phone is not null then
-    update app.users set parent_phone = v_parent_phone where id = u.id returning * into u;
-  end if;
-  return jsonb_build_object('user', app.user_json(u));
+  u := app.create_user(uname, v_name, v_role, body ->> 'password', null, null, v_role <> 'gate');
+  return jsonb_build_object('user', app.user_json(app.set_details(u.id, body)));
 end $$;
 
 create or replace function app.r_update_user(me app.users, user_id bigint, body jsonb) returns jsonb
@@ -790,11 +861,8 @@ declare
 begin
   select * into u from app.users where id = user_id for update;
   if u.id is null then perform app.fail(404, 'Person not found.'); end if;
-  if not (body ?| array['name', 'unit', 'phone', 'parentPhone', 'active', 'password']) then perform app.fail(400, 'Nothing to change.'); end if;
-  if body ? 'name' then u.name := app.field(body -> 'name', 'Name', 80); end if;
-  if body ? 'unit' then u.unit := app.field(body -> 'unit', 'Unit', 24, true); end if;
-  if body ? 'phone' then u.phone := app.field(body -> 'phone', 'Phone', 24, true); end if;
-  if body ? 'parentPhone' then u.parent_phone := app.field(body -> 'parentPhone', 'Parent''s mobile', 24, true); end if;
+  if not (body ?| array['name', 'phone', 'parentPhone', 'tower', 'unit', 'bed', 'moveIn', 'moveOut', 'active', 'password']) then perform app.fail(400, 'Nothing to change.'); end if;
+  u := app.set_details(u.id, body);
   if body ? 'active' then
     if jsonb_typeof(body -> 'active') <> 'boolean' then perform app.fail(400, 'Active must be true or false.'); end if;
     if not (body ->> 'active')::boolean and u.id = me.id then perform app.fail(400, 'You can''t turn off your own account.'); end if;
@@ -808,8 +876,7 @@ begin
     u.must_change_password := u.role <> 'gate';
     sign_out := true;
   end if;
-  update app.users set name = u.name, unit = u.unit, phone = u.phone, parent_phone = u.parent_phone, active = u.active,
-                       password_hash = u.password_hash, must_change_password = u.must_change_password
+  update app.users set active = u.active, password_hash = u.password_hash, must_change_password = u.must_change_password
   where id = u.id;
   if sign_out then delete from app.sessions where sessions.user_id = u.id; end if;
   return jsonb_build_object('user', app.user_json(u));
@@ -831,6 +898,10 @@ begin
   if me.id is null then perform app.fail(401, 'Please sign in.'); end if;
   if path = '/auth/me' and method = 'GET' then return jsonb_build_object('user', app.me_json(me)); end if;
   if path = '/auth/password' and method = 'POST' then return app.r_password(me, body, token); end if;
+  if path = '/auth/profile' and method = 'POST' then
+    if me.must_change_password then perform app.fail(403, 'Set a new password first.'); end if;
+    return app.r_profile(me, body);
+  end if;
   if path = '/auth/avatar' and method = 'POST' then return app.r_avatar(me, body, t); end if;
 
   m := regexp_match(path, '^/(passes|admin|gate)(/.*)?$');
@@ -846,12 +917,14 @@ begin
     select jsonb_agg(app.pass_json(p) || case when p.status in ('approved', 'out', 'returned')
                        then jsonb_build_object('passCode', app.fixed_code(p.id)) else '{}'::jsonb end
                      order by p.created_at desc, p.id desc) into result
-    from (select * from app.passes where user_id = me.id order by created_at desc, id desc limit 60) p;
+    from (select * from app.passes where user_id = me.id and hidden_at is null order by created_at desc, id desc limit 60) p;
     return jsonb_build_object('passes', coalesce(result, '[]'::jsonb));
   end if;
   if path = '/passes' and method = 'POST' then return app.r_create_pass(me, body, t); end if;
-  m := regexp_match(path, '^/passes/(\d{1,15})/(cancel|code|scan-gate)$');
+  if path = '/passes/delete-history' and method = 'POST' then return app.r_delete_history(me, null, t); end if;
+  m := regexp_match(path, '^/passes/(\d{1,15})/(cancel|code|scan-gate|delete)$');
   if m is not null then
+    if m[2] = 'delete' and method = 'POST' then return app.r_delete_history(me, m[1]::bigint, t); end if;
     if m[2] = 'cancel' and method = 'POST' then
       declare p app.passes := app.own_pass(me, m[1]::bigint);
       begin

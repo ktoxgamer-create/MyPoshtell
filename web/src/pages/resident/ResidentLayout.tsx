@@ -26,10 +26,11 @@ export function useResidentData(): ResidentOutlet {
 export function ResidentLayout() {
   const data = useResidentData();
   const { pathname } = useLocation();
+  const gatePass = pathname !== '/' && pathname !== '/details';
   return (
     <div className="page w-page">
-      <Header subtitle={pathname === '/' ? 'Hostel Application' : 'Gate Pass'} avatar={pathname === '/'} onRefresh={() => void data.reload()} refreshing={data.loading} />
-      {pathname !== '/' && (
+      <Header subtitle={gatePass ? 'Gate Pass' : pathname === '/' ? 'Hostel Application' : 'My Details'} avatar={pathname === '/'} onRefresh={() => void data.reload()} refreshing={data.loading} />
+      {gatePass && (
         <Tabs
           items={[
             { to: '/passes', label: 'My Passes', icon: ClipboardList },

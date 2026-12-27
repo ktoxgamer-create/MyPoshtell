@@ -1,8 +1,12 @@
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import moveOut from '../../assets/orig/move_out.png';
 import { Avatar, useProfilePhoto } from '../../components/Avatar.tsx';
+import { canEditDetails } from '../../components/StayFields.tsx';
 import { switchUi } from '../../platform.ts';
 import { useSession } from '../../session.tsx';
+import { bedName, dayTime, hasStay, stayLine, towerName } from '../../stay.ts';
+import { WARDENS } from './hostel.ts';
 import type { MaterialIcon } from './icons.ts';
 import { longDate } from './format.ts';
 import { AppBar, Dialog, Icon, Spinner, Tinted } from './kit.tsx';
@@ -51,8 +55,13 @@ export function ProfileTab() {
               {user.name} <Icon name="check_circle" size={16} />
             </h2>
             <p>{user.application?.no ?? user.username}</p>
-            {user.unit && <p>Room {user.unit}</p>}
+            {resident && <p>{stayLine(user, ' • ')}</p>}
           </div>
+          {canEditDetails(user) && (
+            <Link to="/profile/edit" className="m-iconbtn" aria-label="Edit details" title="Edit details">
+              <Icon name="edit_outlined" size={20} />
+            </Link>
+          )}
         </section>
         {fileInput}
 
@@ -67,13 +76,22 @@ export function ProfileTab() {
               <Info label="Parent's Mobile" value={user.parentPhone || '—'} />
             </Section>
             <Section icon="home_outlined" title="Stay Details">
+              {hasStay(user) && <Info label="Tower" value={towerName(user.tower) ?? '—'} />}
               <Info label="Room" value={user.unit || '—'} />
-              <Info label="Resident Since" value={user.createdAt ? longDate(user.createdAt) : '—'} />
+              {hasStay(user) && (
+                <>
+                  <Info label="Bed" value={bedName(user.bed) ?? '—'} />
+                  <Info label="Move-in" value={user.moveIn ? longDate(dayTime(user.moveIn)) : '—'} />
+                  <Info label="Move-out" value={user.moveOut ? longDate(dayTime(user.moveOut)) : '—'} />
+                </>
+              )}
+              <Info label="Warden" value={WARDENS} />
             </Section>
           </>
         )}
 
         <Section icon="smartphone" title="App">
+          {canEditDetails(user) && <LinkRow icon="edit_outlined" title="Edit my details" to="/profile/edit" />}
           {user.avatar && <Row icon="close" title="Remove profile photo" onClick={remove} />}
           <Row icon="desktop_windows_outlined" title="Switch to web look" onClick={switchUi} />
         </Section>
@@ -105,6 +123,18 @@ function Info({ label, value }: { label: string; value: string }) {
       <small>{label}</small>
       <b>{value}</b>
     </div>
+  );
+}
+
+function LinkRow({ icon, title, to }: { icon: MaterialIcon; title: string; to: string }) {
+  return (
+    <Link className="m-row" to={to}>
+      <span>
+        <Icon name={icon} size={18} />
+      </span>
+      <b>{title}</b>
+      <Icon name="chevron_right_rounded" size={20} />
+    </Link>
   );
 }
 

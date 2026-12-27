@@ -67,6 +67,8 @@ export const MATERIAL_ICONS = {
   local_laundry_service_rounded: 0xf871,
   qr_code_2_rounded: 0xf00ca,
   check_circle_outline_rounded: 0xf634,
+  delete_outline_rounded: 0xf696,
+  cookie_outlined: 0xf05d3,
 } as const;
 
 export type MaterialIcon = keyof typeof MATERIAL_ICONS;

@@ -1521,7 +1521,7 @@ textarea.m-input {
   flex-direction: column;
   height: calc(calc(225 * var(--u)) + env(safe-area-inset-top));
   padding: calc(12px + env(safe-area-inset-top)) 20px 20px;
-  background: #fff right center / cover no-repeat;
+  background: var(--bg) right bottom calc(-11.5 * var(--u)) / cover no-repeat;
 }
 
 .m-homehead-top {
@@ -1577,7 +1577,7 @@ textarea.m-input {
   min-height: 1.4em;
   color: var(--text-2);
   font-size: calc(13 * var(--u));
-  font-weight: 500;
+  letter-spacing: 0.25px;
   white-space: pre-wrap;
 }
 
@@ -1587,6 +1587,7 @@ textarea.m-input {
 
 .m-stats {
   display: flex;
+  align-items: center;
   padding: 6px 4px;
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -1597,12 +1598,14 @@ textarea.m-input {
   flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   gap: 5px;
-  height: 58px;
+  height: 52px;
+  padding: 0 4px;
   font-size: calc(8 * var(--u));
-  font-weight: 700;
+  font-weight: 500;
+  letter-spacing: 0.25px;
 }
 
 .m-stats > div + div {
@@ -1610,27 +1613,32 @@ textarea.m-input {
 }
 
 .m-stats img {
-  width: 24px;
-  height: 24px;
+  width: calc(24 * var(--u));
+  height: calc(24 * var(--u));
   object-fit: contain;
 }
 
 .m-section {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin: 24px 0 12px;
+  gap: 10px;
+}
+
+.m-home > .m-section {
+  margin: 24px 0 32px;
 }
 
 .m-section h2 {
+  margin-right: auto;
   font-size: calc(16 * var(--u));
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .m-app .m-section a {
   color: var(--orange);
   font-size: calc(12 * var(--u));
-  font-weight: 600;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .m-quick {
@@ -1642,17 +1650,19 @@ textarea.m-input {
 .m-app .m-quick-tile {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  align-items: center;
+  justify-content: space-between;
   aspect-ratio: 1.8;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: #fff;
+  text-align: center;
 }
 
 .m-quick-tile > span {
   height: 24px;
-  margin-bottom: 8px;
+  margin-bottom: auto;
   color: var(--orange);
 }
 
@@ -1662,63 +1672,139 @@ textarea.m-input {
 
 .m-quick-tile b {
   font-size: calc(12 * var(--u));
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .m-quick-tile small {
   color: var(--text-2);
   font-size: calc(9 * var(--u));
+  letter-spacing: 0.2px;
 }
 
-.m-room,
-.m-mess,
-.m-announce {
+.m-homecard {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  margin-top: 24px;
   padding: 16px;
-  border: 1px solid var(--peach-2);
+  border: 1px solid var(--border);
   border-radius: 16px;
+}
+
+.m-homecard.room {
   background: #fffaf7;
 }
 
-.m-room img {
-  width: 28px;
-  height: 28px;
-  object-fit: contain;
-}
-
-.m-room > div {
-  flex: 1;
-}
-
-.m-room :is(b, small) {
-  display: block;
-}
-
-.m-room b {
-  font-weight: 700;
-}
-
-.m-room small,
-.m-mess,
-.m-announce {
-  color: var(--text-2);
-  font-size: calc(12 * var(--u));
-}
-
-.m-mess {
-  border-color: #fdeec2;
+.m-homecard.mess {
   background: #fffaed;
 }
 
-.m-announce {
-  border-color: #e8d8ff;
+.m-homecard.announce {
+  border-color: #ecdcff;
   background: #f9f3ff;
 }
 
-.m-announce .m-icon {
-  color: #8b5cf6;
+.m-homecard hr {
+  width: 100%;
+  margin: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.m-homecard > p {
+  color: var(--text-2);
+  font-size: calc(11 * var(--u));
+}
+
+.m-homecard.announce .m-section .m-icon {
+  color: #7c3aed;
+}
+
+.m-daybadge {
+  padding: 2px 10px;
+  border-radius: 20px;
+  background: #fff0d9;
+  color: #d97706;
+  font-size: calc(11 * var(--u));
+  font-weight: 500;
+}
+
+.m-roomtiles {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.m-roomtiles > div {
+  flex: 1;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid rgba(255, 117, 56, 0.2);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.m-roomtiles img {
+  display: block;
+  width: calc(20 * var(--u));
+  height: calc(20 * var(--u));
+  margin-bottom: 6px;
+}
+
+.m-roomtiles :is(small, b),
+.m-roomperson :is(small, b) {
+  display: block;
+  letter-spacing: 0.2px;
+}
+
+.m-roomtiles small {
+  color: var(--muted);
+  font-size: calc(8 * var(--u));
+  font-weight: 500;
+  letter-spacing: 0.6px;
+}
+
+.m-roomtiles b {
+  margin-top: 2px;
+  font-size: calc(12 * var(--u));
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.m-roomperson {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.m-roomperson + .m-roomperson {
+  margin-top: 12px;
+}
+
+.m-roomperson > span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(40 * var(--u));
+  height: calc(40 * var(--u));
+  border-radius: 50%;
+}
+
+.m-roomperson img {
+  width: calc(24 * var(--u));
+  height: calc(24 * var(--u));
+  object-fit: contain;
+}
+
+.m-roomperson small {
+  color: var(--muted);
+  font-size: calc(9 * var(--u));
+  font-weight: 500;
+  letter-spacing: 0.8px;
+}
+
+.m-roomperson b {
+  font-size: calc(13 * var(--u));
+  font-weight: 500;
 }
 
 .m-soon {
@@ -1780,6 +1866,16 @@ textarea.m-input {
   border: 1px solid var(--border);
   border-radius: 16px;
   background: #fff;
+}
+
+.m-profile-card > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.m-app .m-profile-card > a {
+  align-self: flex-start;
+  color: var(--orange);
 }
 
 .m-profile-card > button {

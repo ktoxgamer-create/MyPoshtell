@@ -9,6 +9,7 @@ import { People } from './pages/admin/People.tsx';
 import { Requests } from './pages/admin/Requests.tsx';
 import { Gate } from './pages/Gate.tsx';
 import { Login } from './pages/Login.tsx';
+import { MyDetails } from './pages/resident/MyDetails.tsx';
 import { MyPasses } from './pages/resident/MyPasses.tsx';
 import { NewPass } from './pages/resident/NewPass.tsx';
 import { ResidentHome } from './pages/resident/ResidentHome.tsx';
@@ -94,6 +95,7 @@ function RoleRoutes({ role }: { role: Role }) {
             <Route index element={<ResidentHome />} />
             <Route path="passes" element={<MyPasses />} />
             <Route path="new" element={<NewPass />} />
+            <Route path="details" element={<MyDetails />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

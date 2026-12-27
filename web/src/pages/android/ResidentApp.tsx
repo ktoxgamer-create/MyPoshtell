@@ -8,6 +8,7 @@ import profile from '../../assets/orig/profile_color.png';
 import { useSession } from '../../session.tsx';
 import { useResident, useResidentData, type ResidentOutlet } from '../resident/ResidentLayout.tsx';
 import { ApplyPass } from './ApplyPass.tsx';
+import { EditDetails } from './EditDetails.tsx';
 import { HomeTab } from './HomeTab.tsx';
 import { AppBar, Icon, Tinted } from './kit.tsx';
 import { PassDetails } from './PassDetails.tsx';
@@ -35,6 +36,7 @@ export function AndroidResident() {
           <Route path="profile" element={<ProfileTab />} />
         </Route>
         <Route element={<FullScreen />}>
+          <Route path="profile/edit" element={<EditDetails />} />
           <Route path="apply" element={<ApplyPass />} />
           <Route path="pass/:id" element={<PassDetails />} />
           <Route path="coming-soon" element={<ComingSoon />} />
@@ -42,6 +44,7 @@ export function AndroidResident() {
       </Route>
       {/* The web look's addresses, for after switching. */}
       <Route path="new" element={<Navigate to="/apply" replace />} />
+      <Route path="details" element={<Navigate to="/profile/edit" replace />} />
       <Route path="passes" element={<Navigate to="/requests" replace />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

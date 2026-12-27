@@ -13,7 +13,16 @@ export type PassStatus =
   | 'returned' // resident has scanned back in
   | 'expired'; // never used before its return time
 
-export interface Me {
+/** Where a resident stays, besides `unit` (the room number). Missing until the live database has run the current schema.sql. */
+export interface Stay {
+  tower?: string | null;
+  bed?: string | null;
+  /** "2026-08-03" */
+  moveIn?: string | null;
+  moveOut?: string | null;
+}
+
+export interface Me extends Stay {
   id: number;
   name: string;
   username: string;
@@ -78,7 +87,7 @@ export interface Movement {
   resident: Person;
 }
 
-export interface UserRecord {
+export interface UserRecord extends Stay {
   id: number;
   name: string;
   username: string;

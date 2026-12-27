@@ -15,6 +15,7 @@ import { History } from '../admin/History.tsx';
 import { OutNow } from '../admin/OutNow.tsx';
 import { People } from '../admin/People.tsx';
 import { fullDate, slashDate } from './format.ts';
+import { EditDetails } from './EditDetails.tsx';
 import { HomeHeader } from './HomeTab.tsx';
 import type { MaterialIcon } from './icons.ts';
 import { AppBar, Dialog, Empty, Icon, LoadError, Loading } from './kit.tsx';
@@ -37,6 +38,14 @@ export function AndroidStaff() {
           <Route path="requests" element={<RequestList refresh={refresh} />} />
           <Route path="profile" element={<ProfileTab />} />
         </Route>
+        <Route
+          path="profile/edit"
+          element={
+            <div className="m-app">
+              <EditDetails />
+            </div>
+          }
+        />
         <Route path="out" element={<WebPage title="Out Now" context={context} refresh={refresh} />}>
           <Route index element={<OutNow />} />
         </Route>

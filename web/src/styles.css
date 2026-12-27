@@ -511,6 +511,20 @@ a {
   color: var(--ink-2);
 }
 
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.field-row.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.field-row .input {
+  padding-inline: 10px;
+}
+
 fieldset.field > legend {
   margin-bottom: 6px;
 }

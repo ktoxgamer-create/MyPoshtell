@@ -5,12 +5,15 @@ import { GateScanner } from '../../components/GateScanner.tsx';
 import { PassCard } from '../../components/PassCard.tsx';
 import { PassQrSheet } from '../../components/PassQrSheet.tsx';
 import { ConfirmButton, ErrorBanner, LoadingCards } from '../../components/ui.tsx';
-import { usePassActions } from './passActions.ts';
+import { useSession } from '../../session.tsx';
+import { hasStay } from '../../stay.ts';
+import { isFinished, usePassActions } from './passActions.ts';
 import { useResident } from './ResidentLayout.tsx';
 
 export function MyPasses() {
   const { passes, error, reload, now } = useResident();
-  const { showing, setShowing, scanned, cancel } = usePassActions();
+  const { showing, setShowing, scanned, cancel, remove } = usePassActions();
+  const canDelete = hasStay(useSession().user);
   const [scanning, setScanning] = useState<Pass | null>(null);
 
   if (!passes) return error ? <ErrorBanner message={error} onRetry={() => void reload()} /> : <LoadingCards />;
@@ -49,9 +52,23 @@ export function MyPasses() {
                 Cancel request
               </ConfirmButton>
             )}
+            {canDelete && isFinished(pass) && (
+              <ConfirmButton className="w-textbtn" confirmLabel="Tap again to delete" onConfirm={() => remove(pass)}>
+                Delete from history
+              </ConfirmButton>
+            )}
           </PassCard>
         );
       })}
+
+      {canDelete && passes.filter(isFinished).length > 1 && (
+        <>
+          <ConfirmButton className="w-btn danger" confirmLabel="Tap again to delete all finished passes" onConfirm={() => remove()}>
+            Delete all history
+          </ConfirmButton>
+          <p className="w-note">Only finished passes are deleted. The office keeps its own record.</p>
+        </>
+      )}
 
       {scanning && (
         <GateScanner

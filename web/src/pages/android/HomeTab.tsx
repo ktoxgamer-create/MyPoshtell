@@ -7,13 +7,19 @@ import hi from '../../assets/orig/hi.png';
 import logo from '../../assets/orig/logo_black.webp';
 import moveIn from '../../assets/orig/move_in_calendar.png';
 import moveOut from '../../assets/orig/move_out.png';
+import bed from '../../assets/orig/bed.png';
+import cleaning from '../../assets/orig/cleaning_icon.png';
+import person from '../../assets/orig/iconamoon_profile-thin.png';
 import complaint from '../../assets/orig/raise_complaint.png';
 import room from '../../assets/orig/room.png';
 import tower from '../../assets/orig/tower.png';
 import visitor from '../../assets/orig/visitor.png';
+import { canEditDetails } from '../../components/StayFields.tsx';
 import { useSession } from '../../session.tsx';
+import { bedName, dayTime, roomName, stayLine, towerName } from '../../stay.ts';
 import { useResident } from '../resident/ResidentLayout.tsx';
 import { statDate } from './format.ts';
+import { HOUSEKEEPING, WARDENS } from './hostel.ts';
 import { Icon } from './kit.tsx';
 
 export function HomeHeader({ name, sub, action }: { name: string; sub: string; action?: ReactNode }) {
@@ -40,7 +46,7 @@ export function HomeTab() {
     <>
       <HomeHeader
         name={user.name}
-        sub={[user.unit && `Room ${user.unit}`, user.application?.no].filter(Boolean).join('  •  ')}
+        sub={stayLine(user) || (user.application?.no ?? '')}
         action={
           <Link to="/requests" className="m-bell" aria-label="Notifications">
             <Icon name="notifications_outlined" size={20} />
@@ -51,11 +57,11 @@ export function HomeTab() {
       <main className="m-home">
         <section className="m-stats">
           <Stat image={active}>Active Resident</Stat>
-          <Stat image={moveIn}>Move-in: {user.createdAt ? statDate(user.createdAt) : '—'}</Stat>
-          <Stat image={moveOut}>Move-out: —</Stat>
+          <Stat image={moveIn}>Move-in: {user.moveIn ? statDate(dayTime(user.moveIn)) : '—'}</Stat>
+          <Stat image={moveOut}>Move-out: {user.moveOut ? statDate(dayTime(user.moveOut)) : '—'}</Stat>
         </section>
 
-        <SectionTitle title="Quick Actions" />
+        <SectionTitle title="Quick Actions" link="See All" to="/requests" />
         <div className="m-quick">
           <QuickAction to="/requests/complaints" icon={<img src={complaint} alt="" />} title="Complaint" text="Lodge an issue or request" />
           <QuickAction to="/requests" icon={<img src={gatepass} alt="" />} title="Gate Pass" text="Request an exit pass" />
@@ -63,25 +69,61 @@ export function HomeTab() {
           <QuickAction to="/coming-soon" icon={<Icon name="local_laundry_service_rounded" />} title="Laundry" text="View quota and usage" />
         </div>
 
-        <SectionTitle title="My Room" link="View Details" to="/profile" />
-        <section className="m-room">
-          <img src={tower} alt="" />
-          <div>
-            <b>{user.unit ? `Room ${user.unit}` : 'Room not set'}</b>
-            <small>My Poshtell</small>
+        <section className="m-homecard room">
+          {stayLine(user) || !canEditDetails(user) ? (
+            <SectionTitle title="My Room" link="View Details" to="/profile" />
+          ) : (
+            <SectionTitle title="My Room" link="Add Details" to="/profile/edit" />
+          )}
+          <div className="m-roomtiles">
+            <RoomTile image={tower} label="TOWER" value={towerName(user.tower)} />
+            <RoomTile image={room} label="ROOM NO." value={roomName(user.unit)} />
+            <RoomTile image={bed} label="BED NO." value={bedName(user.bed)} />
           </div>
-          <img src={room} alt="" />
+          <hr />
+          <RoomPerson image={person} color="#a0f399" label="WARDEN" value={WARDENS} />
+          <RoomPerson image={cleaning} color="#cefaff" label="HOUSEKEEPING" value={HOUSEKEEPING} />
         </section>
 
-        <SectionTitle title="Today's Mess" link="View Menu" to="/coming-soon" />
-        <section className="m-mess">Today's menu has not been added yet.</section>
+        <section className="m-homecard mess">
+          <SectionTitle icon={<Icon name="cookie_outlined" size={24} />} title="Today's Mess" badge={WEEKDAYS[new Date().getDay()]} link="View Menu" to="/coming-soon" />
+          <hr />
+          <p>Today's menu has not been added yet.</p>
+        </section>
 
-        <SectionTitle title="Announcements" />
-        <section className="m-announce">
-          <Icon name="campaign_outlined" size={22} /> No recent announcements
+        <section className="m-homecard announce">
+          <SectionTitle icon={<Icon name="campaign_outlined" size={20} />} title="Announcements" link="View All" to="/coming-soon" />
+          <hr />
+          <p>No recent announcements</p>
         </section>
       </main>
     </>
+  );
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function RoomTile({ image, label, value }: { image: string; label: string; value: string | null }) {
+  return (
+    <div>
+      <img src={image} alt="" />
+      <small>{label}</small>
+      <b>{value ?? '—'}</b>
+    </div>
+  );
+}
+
+function RoomPerson({ image, color, label, value }: { image: string; color: string; label: string; value: string }) {
+  return (
+    <div className="m-roomperson">
+      <span style={{ background: color }}>
+        <img src={image} alt="" />
+      </span>
+      <div>
+        <small>{label}</small>
+        <b>{value}</b>
+      </div>
+    </div>
   );
 }
 
@@ -94,10 +136,12 @@ function Stat({ image, children }: { image: string; children: ReactNode }) {
   );
 }
 
-function SectionTitle({ title, link, to }: { title: string; link?: string; to?: string }) {
+function SectionTitle({ icon, title, badge, link, to }: { icon?: ReactNode; title: string; badge?: string; link?: string; to?: string }) {
   return (
     <div className="m-section">
+      {icon}
       <h2>{title}</h2>
+      {badge && <span className="m-daybadge">{badge}</span>}
       {link && to && <Link to={to}>{link}</Link>}
     </div>
   );

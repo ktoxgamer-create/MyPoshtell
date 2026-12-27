@@ -11,7 +11,11 @@ import { usePolling } from '../../hooks.ts';
 import { isApp } from '../../platform.ts';
 import { savePass } from '../../savePass.ts';
 import { useToast } from '../../toast.tsx';
+import { useSession } from '../../session.tsx';
+import { hasStay } from '../../stay.ts';
+import { isFinished } from '../resident/passActions.ts';
 import { useResident } from '../resident/ResidentLayout.tsx';
+import { DeleteDialog } from './DeleteDialog.tsx';
 import { clock, fullDate, longDate, shortDate, stepDate } from './format.ts';
 import type { MaterialIcon } from './icons.ts';
 import { AppBar, Dialog, Empty, Icon, LoadError, Loading, Spinner } from './kit.tsx';
@@ -22,6 +26,8 @@ export function PassDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const pass = passes?.find((p) => p.id === Number(id));
+  const [deleting, setDeleting] = useState(false);
+  const canDelete = hasStay(useSession().user);
   // While a pass is in use the screen follows the guard's scan; a request follows the office's decision.
   const live = pass?.status === 'approved' || pass?.status === 'out';
   usePolling(reload, live ? 3000 : 12_000);
@@ -34,7 +40,13 @@ export function PassDetails() {
         {!passes && !error && <Loading />}
         {passes && !pass && <Empty icon="exit_to_app">Gate pass not found.</Empty>}
         {pass && (live || pass.status === 'returned' ? <GeneratedPass pass={pass} now={now} /> : <PassRequest pass={pass} now={now} reload={reload} />)}
+        {pass && canDelete && isFinished(pass) && (
+          <button type="button" className="m-btn danger m-round" onClick={() => setDeleting(true)}>
+            <Icon name="delete_outline_rounded" size={20} /> Delete from History
+          </button>
+        )}
       </main>
+      {pass && deleting && <DeleteDialog pass={pass} onClose={() => setDeleting(false)} onDeleted={() => navigate('/requests', { replace: true })} />}
     </>
   );
 }
