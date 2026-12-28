@@ -11,6 +11,13 @@
 create schema if not exists extensions;
 create extension if not exists pgcrypto with schema extensions;
 create schema if not exists app;
+-- Lets the database call the "notify" function (supabase/functions/notify). Only on Supabase; without it nothing is sent.
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_net') then
+    create extension if not exists pg_net with schema extensions;
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------- tables (times are epoch ms)
 
@@ -77,6 +84,21 @@ create table if not exists app.avatars (
   image text not null,
   updated_at bigint not null
 );
+-- Phones with the admin app that get push notifications. Signing out (or losing the session) removes the phone.
+create table if not exists app.devices (
+  push_token text primary key,
+  session text not null references app.sessions(token_hash) on delete cascade,
+  seen_at bigint not null
+);
+create index if not exists devices_session on app.devices(session);
+-- Notifications on their way out. The "notify" function takes each one once, by its unguessable id.
+create table if not exists app.push_jobs (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  body text not null,
+  path text not null,
+  created_at bigint not null
+);
 
 -- Changes since the first version (each safe to run again).
 alter table app.users add column if not exists parent_phone text;
@@ -101,6 +123,8 @@ alter table app.passes add constraint passes_parent_approval_check
 insert into app.settings (key, value) values ('time_zone', 'Asia/Kolkata') on conflict do nothing;
 -- Yearly fees shown on a resident's home page in the web look, in rupees. Change or delete this row to change or hide them.
 insert into app.settings (key, value) values ('fees', '{"hostel": 109000, "deposit": 10000, "mess": 94500}') on conflict do nothing;
+-- Where the "notify" function lives. Another Supabase project needs its own address here.
+insert into app.settings (key, value) values ('push_url', 'https://gqidyskjwvywanprnwut.supabase.co/functions/v1/notify') on conflict do nothing;
 insert into app.settings (key, value) values ('pass_code_secret', encode(extensions.gen_random_bytes(32), 'hex')) on conflict do nothing;
 
 -- Nobody but the functions below may touch these tables.
@@ -112,6 +136,8 @@ alter table app.settings enable row level security;
 alter table app.counters enable row level security;
 alter table app.attempts enable row level security;
 alter table app.avatars enable row level security;
+alter table app.devices enable row level security;
+alter table app.push_jobs enable row level security;
 revoke all on schema app from public;
 do $$
 begin
@@ -571,6 +597,82 @@ end $$;
 
 -- ---------------------------------------------------------------- routes: residents
 
+-- ---------------------------------------------------------------- push notifications (admin app only)
+
+-- The admin app sends its phone's push address each time it opens.
+create or replace function app.r_device(body jsonb, token text, t bigint) returns jsonb
+language plpgsql set search_path = '' as $$
+begin
+  insert into app.devices (push_token, session, seen_at)
+  values (app.field(body -> 'token', 'Push token', 4096), app.token_hash(token), t)
+  on conflict (push_token) do update set session = excluded.session, seen_at = excluded.seen_at;
+  return '{"ok": true}'::jsonb;
+end $$;
+
+-- The phones of office accounts that are signed in.
+create or replace function app.admin_push_tokens(t bigint) returns setof text
+language sql stable set search_path = '' as $$
+  select d.push_token from app.devices d
+  join app.sessions s on s.token_hash = d.session and s.expires_at > t
+  join app.users u on u.id = s.user_id and u.active and u.role = 'admin'
+$$;
+
+-- Tells the office's phones about a new request. A problem here must never stop the request itself.
+create or replace function app.notify_admins(p app.passes, t bigint) returns void
+language plpgsql set search_path = '' as $$
+declare
+  url text := app.setting('push_url');
+  who app.users;
+  job uuid;
+begin
+  if coalesce(url, '') = '' or not exists (select 1 from pg_catalog.pg_namespace where nspname = 'net')
+     or not exists (select 1 from app.admin_push_tokens(t)) then
+    return;
+  end if;
+  select * into who from app.users where id = p.user_id;
+  delete from app.push_jobs where created_at < t - 86400000;
+  insert into app.push_jobs (title, body, path, created_at)
+  values ('New gate pass request',
+          who.name || coalesce(' (' || who.unit || ')', '') || ': ' || app.pass_label(p.type) || ' to ' || p.destination
+            || ', ' || app.fmt_datetime(p.out_at),
+          '/requests?open=' || p.id, t)
+  returning id into job;
+  -- Sent in the background after the request is saved.
+  perform net.http_post(url := url, body := jsonb_build_object('job', job),
+                        headers := '{"Content-Type": "application/json"}'::jsonb);
+exception when others then
+  raise warning 'Push notification not sent: %', sqlerrm;
+end $$;
+
+-- For the "notify" function only (service_role): takes a notification, with the phones to send it to.
+create or replace function public.push_take(p_job uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare j app.push_jobs;
+begin
+  delete from app.push_jobs where id = p_job returning * into j;
+  if j.id is null then return null; end if;
+  return jsonb_build_object('title', j.title, 'body', j.body, 'path', j.path,
+    'tokens', coalesce((select jsonb_agg(x) from app.admin_push_tokens(app.now_ms()) x), '[]'::jsonb));
+end $$;
+
+-- For the "notify" function only: forgets phones where the app was removed.
+create or replace function public.push_gone(p_tokens text[]) returns void
+language sql security definer set search_path = '' as $$
+  delete from app.devices where push_token = any(p_tokens)
+$$;
+
+revoke all on function public.push_take(uuid) from public;
+revoke all on function public.push_gone(text[]) from public;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    revoke all on function public.push_take(uuid) from anon, authenticated;
+    revoke all on function public.push_gone(text[]) from anon, authenticated;
+    grant execute on function public.push_take(uuid) to service_role;
+    grant execute on function public.push_gone(text[]) to service_role;
+  end if;
+end $$;
+
 create or replace function app.r_create_pass(me app.users, body jsonb, t bigint) returns jsonb
 language plpgsql set search_path = '' as $$
 declare
@@ -607,6 +709,7 @@ begin
   values (me.id, p_type, v_destination, v_purpose, v_out_at, v_return_by, 'pending', v_emergency,
           case when p_type in ('day_out', 'academic') then 'NA' else 'PENDING' end,
           t) returning * into p;
+  perform app.notify_admins(p, t);
   return jsonb_build_object('pass', app.pass_json(p));
 end $$;
 
@@ -961,6 +1064,7 @@ begin
       'out', (select count(*) from app.passes where status = 'out'),
       'overdue', (select count(*) from app.passes where status = 'out' and return_by < t));
   end if;
+  if path = '/admin/devices' and method = 'POST' then return app.r_device(body, token, t); end if;
   if path = '/admin/passes' and method = 'GET' then return app.r_admin_passes(query, t); end if;
   m := regexp_match(path, '^/admin/passes/(\d{1,15})/(approve|reject|mark-out|mark-in)$');
   if m is not null and method = 'POST' then return app.r_admin_action(me, m[1]::bigint, m[2], body, t); end if;

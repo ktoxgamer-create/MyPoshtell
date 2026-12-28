@@ -1,5 +1,8 @@
-// npm run apk             Builds the release app: dist-apk/MyPoshtell-v<version>.apk
-// npm run apk -- --debug  Builds a debug app instead (debuggable, signed with the shared debug key).
+// npm run apk             Builds both release apps: dist-apk/MyPoshtell-v<version>.apk for everybody and
+//                         dist-apk/MyPoshtell-Admin-v<version>.apk for the office.
+// npm run apk -- --debug  Builds debug apps instead (debuggable, signed with the shared debug key).
+//
+// The admin app gets push notifications if android/app/src/admin/google-services.json exists (see README.md).
 //
 // Release builds are signed with a private key. The first release build creates one in
 // ~/.myposhtell/ and records it in ~/.gradle/gradle.properties. Back that key up: updates to the app
@@ -69,7 +72,8 @@ const env = {
   ANDROID_HOME: sdk,
   PATH: `${path.join(javaHome, 'bin')}${path.delimiter}${process.env.PATH}`,
 };
-const run = (cmd: string, args: string[], cwd = root) => execFileSync(cmd, args, { cwd, env, stdio: 'inherit', shell: win });
+const run = (cmd: string, args: string[], cwd = root, extraEnv = {}) =>
+  execFileSync(cmd, args, { cwd, env: { ...env, ...extraEnv }, stdio: 'inherit', shell: win });
 
 /** Makes the private release key on first use and tells Gradle where it is. */
 function ensureReleaseKey() {
@@ -105,16 +109,25 @@ function ensureReleaseKey() {
 }
 
 if (!debug) ensureReleaseKey();
-run('npx', ['vite', 'build']);
-run('npx', ['cap', 'sync', 'android']);
 // Full path: some Windows setups don't run programs from the current folder by name.
 const gradlew = path.join(root, 'android', win ? 'gradlew.bat' : 'gradlew');
-run(win ? `"${gradlew}"` : gradlew, [debug ? 'assembleDebug' : 'assembleRelease', '--console=plain'], path.join(root, 'android'));
-
 const variant = debug ? 'debug' : 'release';
-const apk = path.join(root, 'android', 'app', 'build', 'outputs', 'apk', variant, `app-${variant}.apk`);
 const outDir = path.join(root, 'dist-apk');
-const outFile = path.join(outDir, `MyPoshtell-v${version}${debug ? '-debug' : ''}.apk`);
 fs.mkdirSync(outDir, { recursive: true });
-fs.copyFileSync(apk, outFile);
-console.log(`\nDone: ${outFile} (${(fs.statSync(apk).size / 1e6).toFixed(1)} MB)`);
+
+const push = fs.existsSync(path.join(root, 'android', 'app', 'src', 'admin', 'google-services.json'));
+if (!push) console.warn('\nandroid/app/src/admin/google-services.json is missing: the admin app is built without push notifications.\n');
+
+// One after the other: both put their web files in the same place. The everybody app goes last, because
+// `cap sync` also writes a few tracked Gradle files, which are kept as that app needs them.
+for (const app of ['admin', 'resident'] as const) {
+  const appEnv = { VITE_APP: app, VITE_PUSH: app === 'admin' && push ? '1' : '' };
+  run('npx', ['vite', 'build'], root, appEnv);
+  run('npx', ['cap', 'sync', 'android'], root, appEnv);
+  const task = `assemble${app === 'admin' ? 'Admin' : 'Resident'}${debug ? 'Debug' : 'Release'}`;
+  run(win ? `"${gradlew}"` : gradlew, [task, '--console=plain'], path.join(root, 'android'), appEnv);
+  const apk = path.join(root, 'android', 'app', 'build', 'outputs', 'apk', app, variant, `app-${app}-${variant}.apk`);
+  const outFile = path.join(outDir, `MyPoshtell${app === 'admin' ? '-Admin' : ''}-v${version}${debug ? '-debug' : ''}.apk`);
+  fs.copyFileSync(apk, outFile);
+  console.log(`\nDone: ${outFile} (${(fs.statSync(apk).size / 1e6).toFixed(1)} MB)`);
+}

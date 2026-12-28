@@ -15,7 +15,8 @@ import { NewPass } from './pages/resident/NewPass.tsx';
 import { ResidentHome } from './pages/resident/ResidentHome.tsx';
 import { ResidentLayout } from './pages/resident/ResidentLayout.tsx';
 import { SetPassword } from './pages/SetPassword.tsx';
-import { authToken, setAuthToken, ui } from './platform.ts';
+import { appName, authToken, isAdminApp, setAuthToken, ui } from './platform.ts';
+import { PushNotifications } from './push.tsx';
 import { AndroidAuth, AndroidSetPassword } from './pages/android/Auth.tsx';
 import { AndroidResident } from './pages/android/ResidentApp.tsx';
 import { AndroidSecurity } from './pages/android/Security.tsx';
@@ -59,12 +60,12 @@ export function App() {
   const user = boot.state === 'ready' ? boot.user : null;
   const session = useMemo<Session | null>(() => (user ? { user, setUser, signOut } : null), [user, setUser, signOut]);
 
-  if (boot.state === 'loading') return <div className="splash brand">MyPoshtell</div>;
+  if (boot.state === 'loading') return <div className="splash brand">{appName}</div>;
   if (boot.state === 'offline') {
     return (
       <div className="page auth-page">
         <div className="auth-brand">
-          <h1 className="brand brand-lg">MyPoshtell</h1>
+          <h1 className="brand brand-lg">{appName}</h1>
           <p className="brand-sub">Can't reach the server</p>
         </div>
         <button type="button" className="btn btn-primary" onClick={check}>
@@ -77,6 +78,7 @@ export function App() {
 
   return (
     <SessionContext.Provider value={session}>
+      {isAdminApp && !session.user.mustChangePassword && <PushNotifications />}
       {session.user.mustChangePassword ? ui === 'android' ? <AndroidSetPassword /> : <SetPassword /> : <RoleRoutes role={session.user.role} />}
     </SessionContext.Provider>
   );

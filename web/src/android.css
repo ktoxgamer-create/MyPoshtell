@@ -2281,6 +2281,10 @@ textarea.m-input {
   padding: 20px;
 }
 
+.m-staff > .m-loaderror {
+  margin-bottom: 16px;
+}
+
 .m-staff > h2 {
   margin-bottom: 12px;
   font-size: calc(15 * var(--u));

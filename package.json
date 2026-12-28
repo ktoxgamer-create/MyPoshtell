@@ -1,6 +1,6 @@
 {
   "name": "myposhtell",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "private": true,
   "description": "Gate pass app for a gated community: residents request passes, the office approves, the gate scans a QR on every exit and return. Web app on GitHub Pages, Android app, Supabase backend.",
   "type": "module",
@@ -21,6 +21,7 @@
   "dependencies": {
     "@capacitor/android": "^9.1.0",
     "@capacitor/core": "^9.1.0",
+    "@capacitor/push-notifications": "^9.0.3",
     "@fontsource-variable/vollkorn": "^5.3.1",
     "@fontsource/poppins": "^5.3.1",
     "lucide-react": "^1.88.0",

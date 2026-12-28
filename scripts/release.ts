@@ -1,6 +1,6 @@
 // npm run release   Publishes version <package.json version> on GitHub:
-//   builds the signed release APK, tags the commit v<version>, pushes the tag, and creates a GitHub
-//   Release with the APK attached. Bump "version" in package.json first for each new release.
+//   builds the two signed release APKs, tags the commit v<version>, pushes the tag, and creates a GitHub
+//   Release with both attached. Bump "version" in package.json first for each new release.
 // Signs in to GitHub through git's credential helper, as the user named in the origin URL.
 
 import { execFileSync } from 'node:child_process';
@@ -28,7 +28,7 @@ if (git(['ls-remote', '--tags', 'origin', `refs/tags/${tag}`])) {
 }
 
 execFileSync(process.execPath, [path.join(root, 'scripts', 'build-apk.ts')], { cwd: root, stdio: 'inherit' });
-const apk = path.join(root, 'dist-apk', `MyPoshtell-${tag}.apk`);
+const apks = [`MyPoshtell-${tag}.apk`, `MyPoshtell-Admin-${tag}.apk`].map((f) => path.join(root, 'dist-apk', f));
 
 const cred = git(['credential', 'fill'], `protocol=https\nhost=github.com\n${user ? `username=${user}\n` : ''}\n`);
 const token = cred.match(/^password=(.*)$/m)?.[1];
@@ -46,7 +46,10 @@ const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases`
     tag_name: tag,
     name: `MyPoshtell ${tag}`,
     body: [
-      `Android app **${tag}**. Download \`MyPoshtell-${tag}.apk\` below on the phone, open it, and allow installing from this source.`,
+      `Android apps **${tag}**. Download the one you need below on the phone, open it, and allow installing from this source.`,
+      '',
+      `- **Residents and the gate:** \`MyPoshtell-${tag}.apk\``,
+      `- **Office, wardens and admins:** \`MyPoshtell-Admin-${tag}.apk\``,
       '',
       `Web app: ${site}`,
       '',
@@ -57,13 +60,15 @@ const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases`
 if (!res.ok) throw new Error(`Creating the release failed: ${res.status} ${await res.text()}`);
 const release = (await res.json()) as { id: number; html_url: string };
 
-const upload = await fetch(
-  `https://uploads.github.com/repos/${owner}/${repo}/releases/${release.id}/assets?name=${encodeURIComponent(path.basename(apk))}`,
-  {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/vnd.android.package-archive' },
-    body: fs.readFileSync(apk),
-  },
-);
-if (!upload.ok) throw new Error(`Uploading the APK failed: ${upload.status} ${await upload.text()}`);
+for (const apk of apks) {
+  const upload = await fetch(
+    `https://uploads.github.com/repos/${owner}/${repo}/releases/${release.id}/assets?name=${encodeURIComponent(path.basename(apk))}`,
+    {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/vnd.android.package-archive' },
+      body: fs.readFileSync(apk),
+    },
+  );
+  if (!upload.ok) throw new Error(`Uploading ${path.basename(apk)} failed: ${upload.status} ${await upload.text()}`);
+}
 console.log(`\nReleased ${tag}: ${release.html_url}`);

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { Me } from '../../../shared/types.ts';
 import logo from '../assets/orig/logo_black.webp';
 import { UiSwitchLink } from '../components/UiSwitch.tsx';
+import { isAdminApp } from '../platform.ts';
 import { useSignIn } from '../useAuthForms.ts';
 
 type Tab = 'new' | 'signin';
@@ -17,21 +18,23 @@ export function Login({ onSignedIn }: { onSignedIn: (user: Me) => void }) {
       <img className="auth-logo" src={logo} alt="MyPoshtell" />
 
       <div className="card auth-card">
-        <div className="auth-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'new'} className="auth-tab" onClick={() => setTab('new')}>
-            <UserPlus size={21} strokeWidth={1.7} /> New Account
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'signin'} className="auth-tab" onClick={() => setTab('signin')}>
-            <LogIn size={21} strokeWidth={1.7} /> Sign In
-          </button>
-        </div>
+        {!isAdminApp && (
+          <div className="auth-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={tab === 'new'} className="auth-tab" onClick={() => setTab('new')}>
+              <UserPlus size={21} strokeWidth={1.7} /> New Account
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'signin'} className="auth-tab" onClick={() => setTab('signin')}>
+              <LogIn size={21} strokeWidth={1.7} /> Sign In
+            </button>
+          </div>
+        )}
 
         {tab === 'signin' ? (
           <form className="auth-body" onSubmit={(e) => {
               e.preventDefault();
               void signIn();
             }}>
-            <p className="auth-lead">Already have an account? Sign in to continue.</p>
+            <p className="auth-lead">{isAdminApp ? 'For the hostel office. Sign in to continue.' : 'Already have an account? Sign in to continue.'}</p>
             <label className="field caps">
               <span>
                 Username <i className="req">*</i>

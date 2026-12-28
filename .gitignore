@@ -6,6 +6,10 @@ data/
 .DS_Store
 dist-apk/
 
+# Firebase: the admin app's settings and the private key for sending notifications
+google-services.json
+*firebase-adminsdk*.json
+
 # Local working notes and the original app: never commit
 DEVLOG.md
 devlog.md

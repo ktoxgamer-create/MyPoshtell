@@ -8,6 +8,7 @@ import layer from '../../assets/orig/layer_design.webp';
 import logo from '../../assets/orig/logo_white.webp';
 import wave from '../../assets/orig/wave2.webp';
 import { UiSwitchLink } from '../../components/UiSwitch.tsx';
+import { isAdminApp } from '../../platform.ts';
 import { useSession } from '../../session.tsx';
 import { useToast } from '../../toast.tsx';
 import { useNewPassword, useSignIn } from '../../useAuthForms.ts';
@@ -46,17 +47,27 @@ function Welcome() {
       <img className="m-welcome-layer" src={layer} alt="" />
       <img className="m-welcome-logo" src={logo} alt="My Poshtell" />
       <div className="m-welcome-foot">
-        <p>
-          Login to book your hostel, complete your profile,
-          <br />
-          make payments, and manage your stay.
-        </p>
+        {isAdminApp ? (
+          <p>
+            For the hostel office: approve gate passes
+            <br />
+            and see who is out.
+          </p>
+        ) : (
+          <p>
+            Login to book your hostel, complete your profile,
+            <br />
+            make payments, and manage your stay.
+          </p>
+        )}
         <Link to="/login" className="m-btn white m-tall">
           Get Started
         </Link>
-        <Link to="/signup" className="m-btn primary m-tall">
-          New to My Poshtell ? &nbsp;Signup
-        </Link>
+        {!isAdminApp && (
+          <Link to="/signup" className="m-btn primary m-tall">
+            New to My Poshtell ? &nbsp;Signup
+          </Link>
+        )}
       </div>
     </div>
   );
@@ -127,9 +138,11 @@ function Login({ onSignedIn }: { onSignedIn: (user: Me) => void }) {
         <button type="submit" className="m-btn primary m-tall" disabled={busy}>
           {busy ? <Spinner /> : 'Login Now →'}
         </button>
-        <Link to="/signup" className="m-btn outlined m-signup">
-          New to My Poshtell ? &nbsp;Signup
-        </Link>
+        {!isAdminApp && (
+          <Link to="/signup" className="m-btn outlined m-signup">
+            New to My Poshtell ? &nbsp;Signup
+          </Link>
+        )}
       </form>
       <footer className="m-auth-foot">
         <UiSwitchLink className="m-link" />

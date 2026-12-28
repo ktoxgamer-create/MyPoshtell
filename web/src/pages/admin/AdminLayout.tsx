@@ -5,6 +5,7 @@ import type { AdminSummary } from '../../../../shared/types.ts';
 import { Header } from '../../components/Header.tsx';
 import { Tabs } from '../../components/Tabs.tsx';
 import { useNow, useResource } from '../../hooks.ts';
+import { NotificationsOff } from '../../push.tsx';
 
 export interface AdminOutlet {
   refreshKey: number;
@@ -33,6 +34,7 @@ export function AdminLayout() {
         ]}
       />
       <main className="stack">
+        <NotificationsOff className="banner banner-error" />
         <Outlet context={{ refreshKey, changed: () => void summary.reload(), now } satisfies AdminOutlet} />
       </main>
     </div>

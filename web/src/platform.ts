@@ -5,6 +5,10 @@ import { Capacitor } from '@capacitor/core';
 
 export const isApp = Capacitor.isNativePlatform();
 
+/** MyPoshtell Admin, the separate Android app for the office (scripts/build-apk.ts builds it). */
+export const isAdminApp = import.meta.env.VITE_APP === 'admin';
+export const appName = isAdminApp ? 'MyPoshtell Admin' : 'MyPoshtell';
+
 const TOKEN_KEY = 'mp.token';
 
 export function authToken(): string | null {

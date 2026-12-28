@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import type { Me } from '../../shared/types.ts';
 import { errorMessage, post } from './api.ts';
-import { setAuthToken } from './platform.ts';
+import { isAdminApp, setAuthToken } from './platform.ts';
 import { useSession } from './session.tsx';
 
 export function useSignIn(onSignedIn: (user: Me) => void) {
@@ -18,6 +18,11 @@ export function useSignIn(onSignedIn: (user: Me) => void) {
     try {
       const res = await post<{ user: Me; token: string }>('/auth/login', { username, password });
       setAuthToken(res.token, remember);
+      if (isAdminApp && res.user.role !== 'admin') {
+        await post('/auth/logout').catch(() => {});
+        setAuthToken(null);
+        throw new Error('This app is for the hostel office. Please use the MyPoshtell app instead.');
+      }
       onSignedIn(res.user);
       return null;
     } catch (err) {

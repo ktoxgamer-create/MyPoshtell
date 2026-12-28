@@ -32,6 +32,15 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Two apps from the same code: the one for everybody, and MyPoshtell Admin for the office (src/admin).
+    flavorDimensions = ['app']
+    productFlavors {
+        resident { dimension 'app' }
+        admin {
+            dimension 'app'
+            applicationId "com.myposhtell.admin"
+        }
+    }
     // Debug builds use a fixed key (committed on purpose) so they install over each other.
     signingConfigs {
         debug {
@@ -71,11 +80,7 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+// Push notifications are only in the admin app. Its Firebase settings file is not in the repo (see README.md).
+if (file('src/admin/google-services.json').exists() && gradle.startParameter.taskNames.any { it.contains('Admin') }) {
+    apply plugin: 'com.google.gms.google-services'
 }

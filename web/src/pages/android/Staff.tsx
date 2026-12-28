@@ -1,12 +1,13 @@
 // The office's Android app: dashboard, resident requests and profile. Who is out, history and the
 // people list reuse the web pages (pages/admin).
 
-import { useState, type ReactNode } from 'react';
-import { Link, NavLink, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, NavLink, Navigate, Outlet, Route, Routes, useNavigate, useSearchParams } from 'react-router';
 import { passType } from '../../../../shared/rules.ts';
 import type { AdminSummary, Pass } from '../../../../shared/types.ts';
 import { errorMessage, post } from '../../api.ts';
 import { useNow, useResource } from '../../hooks.ts';
+import { NotificationsOff } from '../../push.tsx';
 import { useSession } from '../../session.tsx';
 import { useToast } from '../../toast.tsx';
 import type { AdminOutlet } from '../admin/AdminLayout.tsx';
@@ -111,6 +112,7 @@ function Dashboard({ summary }: { summary: AdminSummary | null }) {
     <>
       <HomeHeader name={user.name} sub="Warden  •  Staff Portal" />
       <main className="m-staff">
+        <NotificationsOff className="m-loaderror" />
         <h2>Your workspace</h2>
         <div className="m-staff-grid">
           <StatCard to="/requests" icon="badge_outlined" color="#4F46E5" value={n(summary?.pending)} title="Gate Passes" sub="Pending approval" />
@@ -154,7 +156,8 @@ const TABS: { id: Tab; label: string }[] = [
 
 function RequestList({ refresh }: { refresh: () => void }) {
   const { refreshKey, changed } = useAdmin();
-  const asked = new URLSearchParams(location.hash.split('?')[1]).get('tab');
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('tab');
   const [tab, setTab] = useState<Tab>(asked === 'visitors' || asked === 'complaints' ? asked : 'gate');
   // Newest requests of every status, plus all pending ones however old.
   const pending = useResource<{ passes: Pass[] }>('/admin/passes?view=pending', 15_000, refreshKey);
@@ -164,6 +167,16 @@ function RequestList({ refresh }: { refresh: () => void }) {
   const waiting = pending.data?.passes ?? [];
   const rest = (recent.data?.passes ?? []).filter((p) => p.status !== 'pending');
   const error = pending.error ?? recent.error;
+
+  // Tapping a notification opens its request (/requests?open=12), even if someone has already decided it.
+  const wanted = Number(params.get('open'));
+  const found = wanted && pending.data && recent.data ? [...waiting, ...rest].find((p) => p.id === wanted) : undefined;
+  useEffect(() => {
+    if (!found) return;
+    setTab('gate');
+    setOpen(found);
+    setParams({}, { replace: true });
+  }, [found, setParams]);
 
   return (
     <>
@@ -205,6 +218,7 @@ function RequestList({ refresh }: { refresh: () => void }) {
       )}
       {open && (
         <RequestSheet
+          key={open.id}
           pass={open}
           onClose={() => setOpen(null)}
           onDecided={() => {

@@ -7,7 +7,8 @@ A student project that recreates the My Poshtell app's design with its own code 
 affiliated with My Poshtell; the logo and pictures in `web/src/assets/orig` belong to their owners.
 
 - **Web app:** https://ktoxgamer-create.github.io/MyPoshtell/ (GitHub Pages)
-- **Android app:** download the APK from the repo's [Releases](https://github.com/ktoxgamer-create/MyPoshtell/releases)
+- **Android apps:** download the APK from the repo's [Releases](https://github.com/ktoxgamer-create/MyPoshtell/releases):
+  **MyPoshtell** for residents and the gate, and **MyPoshtell Admin** for the office (wardens and admins)
 - **Backend:** Supabase. All data and rules live in Postgres ([supabase/schema.sql](supabase/schema.sql)).
 
 Accounts: residents, the office (admin) and the gate. The office adds people under **People** and
@@ -51,6 +52,27 @@ leaves their own list; the office's history keeps it. The warden names and house
 The amounts under Payment Summary are samples. To change them:
 `update app.settings set value = '{"hostel":109000,"deposit":10000,"mess":94500}' where key = 'fees';`
 
+## Push notifications (MyPoshtell Admin only)
+
+When a resident requests a pass, every phone where an office account is signed in to the admin app gets a
+notification. Tapping it opens the request. The database hands it to a small Supabase Edge Function
+([supabase/functions/notify](supabase/functions/notify/index.ts)), which sends it through Firebase Cloud Messaging.
+Until this is set up, everything else works and nothing is sent.
+
+1. **Firebase:** at https://console.firebase.google.com create a project (Analytics isn't needed). Add an Android app
+   with the package name `com.myposhtell.admin` and download `google-services.json` to `android/app/src/admin/`.
+   Then under **Project settings → Service accounts**, choose **Generate new private key**. Keep that file private.
+2. **Supabase, SQL Editor:** run `supabase/schema.sql` again.
+3. **Supabase, Edge Functions:** deploy a new function named `notify` with the contents of
+   `supabase/functions/notify/index.ts`, and turn off JWT verification in its settings (the database calls it without a
+   sign-in; it only accepts ids of waiting notifications).
+4. **Supabase, Edge Functions → Secrets:** add `FIREBASE_SERVICE_ACCOUNT` with the whole contents of the private key file.
+5. Build the admin app again (`npm run apk`), install it and sign in with an office account.
+
+Both Firebase files are in `.gitignore`. For another Supabase project, also change the function's address:
+`update app.settings set value = 'https://<project>.supabase.co/functions/v1/notify' where key = 'push_url';`
+If nothing arrives, look at the function's logs, then at `select * from net._http_response order by id desc limit 5;`.
+
 ## Work on it
 
 ```sh
@@ -69,12 +91,12 @@ or use the switch button in the app.
 ## Publish
 
 - **Web:** `npm run deploy` builds the app and publishes it to the `gh-pages` branch (GitHub Pages).
-- **Android:** `npm run apk` builds the signed release APK, `dist-apk/MyPoshtell-v<version>.apk`
+- **Android:** `npm run apk` builds the two signed release APKs, `dist-apk/MyPoshtell-v<version>.apk` and `dist-apk/MyPoshtell-Admin-v<version>.apk`
   (`npm run apk -- --debug` for a debug build). It needs Java 17+ and the Android SDK. The first
   release build creates a private signing key in `~/.myposhtell/` and records it in
   `~/.gradle/gradle.properties`. Back both up: updates must be signed with the same key.
 - **Versions:** `version` in `package.json` is the one place to change. It sets the Android
   versionName and versionCode (1.2.3 becomes 10203) and the version shown in the app.
-- **Release:** raise the version, commit, then run `npm run release`. It builds the APK, tags
-  `v<version>` and creates a GitHub Release with the APK attached.
-- **Icons:** the Android launcher icons are the original app's files. `npm run icons` draws the web and iPhone ones from the same logo.
+- **Release:** raise the version, commit, then run `npm run release`. It builds the APKs, tags
+  `v<version>` and creates a GitHub Release with both attached.
+- **Icons:** the Android launcher icons are the original app's files. `npm run icons` draws the web, iPhone and admin app ones from the same logo.
