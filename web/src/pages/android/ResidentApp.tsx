@@ -11,6 +11,7 @@ import { ApplyPass } from './ApplyPass.tsx';
 import { EditDetails } from './EditDetails.tsx';
 import { HomeTab } from './HomeTab.tsx';
 import { AppBar, Icon, Tinted } from './kit.tsx';
+import { MessMenuPage } from './MessMenu.tsx';
 import { PassDetails } from './PassDetails.tsx';
 import { ProfileTab } from './ProfileTab.tsx';
 import { Complaints, GatePassList, Visitors } from './Requests.tsx';
@@ -39,6 +40,7 @@ export function AndroidResident() {
           <Route path="profile/edit" element={<EditDetails />} />
           <Route path="apply" element={<ApplyPass />} />
           <Route path="pass/:id" element={<PassDetails />} />
+          <Route path="menu" element={<MessMenuPage />} />
           <Route path="coming-soon" element={<ComingSoon />} />
         </Route>
       </Route>

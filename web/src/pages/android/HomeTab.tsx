@@ -21,6 +21,7 @@ import { useResident } from '../resident/ResidentLayout.tsx';
 import { statDate } from './format.ts';
 import { HOUSEKEEPING, WARDENS } from './hostel.ts';
 import { Icon } from './kit.tsx';
+import { TodaysMess } from './MessMenu.tsx';
 
 export function HomeHeader({ name, sub, action }: { name: string; sub: string; action?: ReactNode }) {
   return (
@@ -85,11 +86,9 @@ export function HomeTab() {
           <RoomPerson image={cleaning} color="#cefaff" label="HOUSEKEEPING" value={HOUSEKEEPING} />
         </section>
 
-        <section className="m-homecard mess">
-          <SectionTitle icon={<Icon name="cookie_outlined" size={24} />} title="Today's Mess" badge={WEEKDAYS[new Date().getDay()]} link="View Menu" to="/coming-soon" />
-          <hr />
-          <p>Today's menu has not been added yet.</p>
-        </section>
+        <TodaysMess
+          title={(day, link) => <SectionTitle icon={<Icon name="cookie_outlined" size={24} />} title="Today's Mess" badge={day} link="View Menu" to={link} />}
+        />
 
         <section className="m-homecard announce">
           <SectionTitle icon={<Icon name="campaign_outlined" size={20} />} title="Announcements" link="View All" to="/coming-soon" />
@@ -100,8 +99,6 @@ export function HomeTab() {
     </>
   );
 }
-
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 function RoomTile({ image, label, value }: { image: string; label: string; value: string | null }) {
   return (

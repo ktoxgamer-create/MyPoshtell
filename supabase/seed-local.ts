@@ -39,6 +39,24 @@ export async function seedLocal({ db }: LocalBackend): Promise<void> {
   await db.query(`update app.users set parent_phone = '90000 00001', tower = 'Tower - 1', bed = 'B', move_in = '2026-08-03', move_out = '2027-05-28' where id = $1`, [ids.demo]);
   await db.query(`update app.users set parent_phone = '90000 00002' where id = $1`, [ids.riya]);
 
+  // Two weeks of made-up menus. The daily copy only runs on Supabase.
+  const dishes = {
+    BREAKFAST: [['Idli', 'Sambar', 'Coconut Chutney', 'Boiled Egg'], ['Masala Dosa', 'Potato Palya', 'Tea / Coffee', 'Fruit']],
+    LUNCH: [['Chapati', 'Paneer Butter Masala', 'Dal Tadka', 'Steamed Rice', 'Curd'], ['Chapati', 'Chicken Curry', 'Rasam', 'Jeera Rice', 'Salad']],
+    DINNER: [['Veg Pulao', 'Raita', 'Papad', 'Gulab Jamun'], ['Chapati', 'Egg Curry', 'Dal Fry', 'Steamed Rice']],
+  };
+  const today = Math.floor((now + 5.5 * H) / (24 * H));
+  for (let i = -7; i < 7; i++) {
+    const meals = Object.entries(dishes).map(([type, menus]) => ({
+      type,
+      items: menus[(i + 8) % 2]!.map((name) => ({ name, veg: !/Egg|Chicken/.test(name) })),
+    }));
+    await db.query('insert into app.menu_days (day, meals) values ($1, $2) on conflict do nothing', [
+      new Date((today + i) * 24 * H).toISOString().slice(0, 10), JSON.stringify(meals),
+    ]);
+  }
+  await db.query('update app.menu_sync set tried_at = $1, answered_at = $1, done_at = $1', [now - 3 * H]);
+
   // Yesterday's trip, already completed.
   const yOut = roundTo5(now - 26 * H);
   const done = await insert([ids.demo, 'day_out', 'Bengaluru', 'Family visit', yOut, yOut + 6 * H, 'returned', true, now, office,

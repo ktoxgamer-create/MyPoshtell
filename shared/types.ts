@@ -13,6 +13,24 @@ export type PassStatus =
   | 'returned' // resident has scanned back in
   | 'expired'; // never used before its return time
 
+/** The mess menu for the week around today (GET /menu). Days that aren't published are left out. */
+export interface Menu {
+  /** By meal type, as "07:00". Empty until the first copy. */
+  timings: Record<string, { start: string; end: string }>;
+  days: { date: string; meals: { type: string; items: { name: string; veg: boolean | null }[] }[] }[];
+  updatedAt: number | null;
+}
+
+/** How copying the menu from the original app goes, for the office (GET /admin/menu). */
+export interface MenuStatus {
+  triedAt: number | null;
+  answeredAt: number | null;
+  updatedAt: number | null;
+  problem: string | null;
+  /** "2026-12-31" */
+  lastDay: string | null;
+}
+
 /** Where a resident stays, besides `unit` (the room number). Missing until the live database has run the current schema.sql. */
 export interface Stay {
   tower?: string | null;

@@ -11,7 +11,7 @@
 create schema if not exists extensions;
 create extension if not exists pgcrypto with schema extensions;
 create schema if not exists app;
--- Lets the database call the "notify" function (supabase/functions/notify). Only on Supabase; without it nothing is sent.
+-- Lets the database call the "notify" and "menu" functions (supabase/functions). Only on Supabase; without it they are not used.
 do $$
 begin
   if exists (select 1 from pg_available_extensions where name = 'pg_net') then
@@ -99,6 +99,23 @@ create table if not exists app.push_jobs (
   path text not null,
   created_at bigint not null
 );
+-- The mess menu, copied from the original app by the "menu" function (supabase/functions/menu).
+-- meals: [{"type": "BREAKFAST", "items": [{"name": "Idli", "veg": true}]}]
+create table if not exists app.menu_days (
+  day date primary key,
+  meals jsonb not null
+);
+-- How the last copy went (one row).
+create table if not exists app.menu_sync (
+  id boolean primary key default true check (id),
+  ticket uuid,          -- the "menu" function only works with the current ticket, and only once
+  tried_at bigint,
+  answered_at bigint,
+  done_at bigint,
+  problem text,
+  refused boolean not null default false
+);
+insert into app.menu_sync default values on conflict do nothing;
 
 -- Changes since the first version (each safe to run again).
 alter table app.users add column if not exists parent_phone text;
@@ -123,7 +140,8 @@ alter table app.passes add constraint passes_parent_approval_check
 insert into app.settings (key, value) values ('time_zone', 'Asia/Kolkata') on conflict do nothing;
 -- Yearly fees shown on a resident's home page in the web look, in rupees. Change or delete this row to change or hide them.
 insert into app.settings (key, value) values ('fees', '{"hostel": 109000, "deposit": 10000, "mess": 94500}') on conflict do nothing;
--- Where the "notify" function lives. Another Supabase project needs its own address here.
+-- Where the "notify" and "menu" functions live. Another Supabase project needs its own addresses here.
+insert into app.settings (key, value) values ('menu_url', 'https://gqidyskjwvywanprnwut.supabase.co/functions/v1/menu') on conflict do nothing;
 insert into app.settings (key, value) values ('push_url', 'https://gqidyskjwvywanprnwut.supabase.co/functions/v1/notify') on conflict do nothing;
 insert into app.settings (key, value) values ('pass_code_secret', encode(extensions.gen_random_bytes(32), 'hex')) on conflict do nothing;
 
@@ -138,6 +156,8 @@ alter table app.attempts enable row level security;
 alter table app.avatars enable row level security;
 alter table app.devices enable row level security;
 alter table app.push_jobs enable row level security;
+alter table app.menu_days enable row level security;
+alter table app.menu_sync enable row level security;
 revoke all on schema app from public;
 do $$
 begin
@@ -673,6 +693,98 @@ begin
   end if;
 end $$;
 
+-- ---------------------------------------------------------------- mess menu
+
+-- Asks the "menu" function for a fresh copy, if one is due: 20 hours after the last good one, at most every
+-- 2 hours after a failure, and only once in 20 hours after a refused sign-in, so the account isn't locked.
+-- now_please is the office's "Update now" button.
+create or replace function app.update_menu(t bigint, now_please boolean default false) returns boolean
+language plpgsql set search_path = '' as $$
+declare
+  url text := app.setting('menu_url');
+  h constant bigint := 3600000;
+  v_ticket uuid;
+begin
+  if coalesce(url, '') = '' or not exists (select 1 from pg_catalog.pg_namespace where nspname = 'net') then return false; end if;
+  update app.menu_sync set ticket = gen_random_uuid(), tried_at = t
+  where case when now_please then coalesce(tried_at, 0) < t - 20000
+             else coalesce(done_at, 0) < t - 20 * h and coalesce(tried_at, 0) < t - case when refused then 20 * h else 2 * h end end
+  returning ticket into v_ticket;
+  if v_ticket is null then return false; end if;
+  perform net.http_post(url := url, body := jsonb_build_object('ticket', v_ticket),
+                        headers := '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds := 60000);
+  return true;
+exception when others then
+  raise warning 'Menu not updated: %', sqlerrm;
+  return false;
+end $$;
+
+-- The week around today. Opening it also starts the daily update when that is due.
+create or replace function app.r_menu(t bigint) returns jsonb
+language plpgsql set search_path = '' as $$
+declare today date := app.local_ts(t)::date;
+begin
+  perform app.update_menu(t);
+  return jsonb_build_object(
+    'timings', coalesce(app.setting('menu_timings')::jsonb, '{}'::jsonb),
+    'updatedAt', (select done_at from app.menu_sync),
+    'days', coalesce((select jsonb_agg(jsonb_build_object('date', to_char(d.day, 'YYYY-MM-DD'), 'meals', d.meals) order by d.day)
+                      from app.menu_days d where d.day between today - 7 and today + 7), '[]'::jsonb));
+end $$;
+
+create or replace function app.menu_status() returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object('triedAt', s.tried_at, 'answeredAt', s.answered_at, 'updatedAt', s.done_at, 'problem', s.problem,
+                            'lastDay', (select to_char(max(d.day), 'YYYY-MM-DD') from app.menu_days d))
+  from app.menu_sync s
+$$;
+
+-- The next three are for the "menu" function only (service_role).
+-- Trades the ticket for the months to fetch: this one, and the next one in its last week.
+create or replace function public.menu_take(p_ticket uuid) returns text[]
+language plpgsql security definer set search_path = '' as $$
+declare today date := app.local_ts(app.now_ms())::date;
+begin
+  update app.menu_sync set ticket = null where ticket = p_ticket;
+  if not found then return null; end if;
+  return array(select distinct to_char(d, 'YYYY-MM') from unnest(array[today, today + 7]) d order by 1);
+end $$;
+
+-- p_days: [{"date": "2026-12-29", "meals": [...]}]. Replaces the months it covers and leaves the others alone.
+create or replace function public.menu_save(p_days jsonb, p_timings jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare t bigint := app.now_ms();
+begin
+  delete from app.menu_days where to_char(day, 'YYYY-MM') in (select left(x ->> 'date', 7) from jsonb_array_elements(p_days) x)
+                               or day < app.local_ts(t)::date - 60;
+  insert into app.menu_days (day, meals) select (x ->> 'date')::date, x -> 'meals' from jsonb_array_elements(p_days) x
+  on conflict (day) do update set meals = excluded.meals;
+  if p_timings <> '{}'::jsonb then
+    insert into app.settings (key, value) values ('menu_timings', p_timings::text) on conflict (key) do update set value = excluded.value;
+  end if;
+  update app.menu_sync set answered_at = t, done_at = t, problem = null, refused = false where id;
+end $$;
+
+create or replace function public.menu_failed(p_problem text, p_refused boolean) returns void
+language sql security definer set search_path = '' as $$
+  update app.menu_sync set answered_at = app.now_ms(), problem = left(p_problem, 300), refused = p_refused where id
+$$;
+
+revoke all on function public.menu_take(uuid) from public;
+revoke all on function public.menu_save(jsonb, jsonb) from public;
+revoke all on function public.menu_failed(text, boolean) from public;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    revoke all on function public.menu_take(uuid) from anon, authenticated;
+    revoke all on function public.menu_save(jsonb, jsonb) from anon, authenticated;
+    revoke all on function public.menu_failed(text, boolean) from anon, authenticated;
+    grant execute on function public.menu_take(uuid) to service_role;
+    grant execute on function public.menu_save(jsonb, jsonb) to service_role;
+    grant execute on function public.menu_failed(text, boolean) to service_role;
+  end if;
+end $$;
+
 create or replace function app.r_create_pass(me app.users, body jsonb, t bigint) returns jsonb
 language plpgsql set search_path = '' as $$
 declare
@@ -1006,6 +1118,7 @@ begin
     return app.r_profile(me, body);
   end if;
   if path = '/auth/avatar' and method = 'POST' then return app.r_avatar(me, body, t); end if;
+  if path = '/menu' and method = 'GET' and not me.must_change_password then return app.r_menu(t); end if;
 
   m := regexp_match(path, '^/(passes|admin|gate)(/.*)?$');
   if m is null then perform app.fail(404, 'Not found'); end if;
@@ -1063,6 +1176,10 @@ begin
       'upcoming', (select count(*) from app.passes where status = 'approved'),
       'out', (select count(*) from app.passes where status = 'out'),
       'overdue', (select count(*) from app.passes where status = 'out' and return_by < t));
+  end if;
+  if path = '/admin/menu' and method = 'GET' then return app.menu_status(); end if;
+  if path = '/admin/menu/update' and method = 'POST' then
+    return app.menu_status() || jsonb_build_object('started', app.update_menu(t, true));
   end if;
   if path = '/admin/devices' and method = 'POST' then return app.r_device(body, token, t); end if;
   if path = '/admin/passes' and method = 'GET' then return app.r_admin_passes(query, t); end if;

@@ -4,7 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useNavigate, useSearchParams } from 'react-router';
 import { passType } from '../../../../shared/rules.ts';
-import type { AdminSummary, Pass } from '../../../../shared/types.ts';
+import type { AdminSummary, MenuStatus, Pass } from '../../../../shared/types.ts';
 import { errorMessage, post } from '../../api.ts';
 import { useNow, useResource } from '../../hooks.ts';
 import { NotificationsOff } from '../../push.tsx';
@@ -20,6 +20,7 @@ import { EditDetails } from './EditDetails.tsx';
 import { HomeHeader } from './HomeTab.tsx';
 import type { MaterialIcon } from './icons.ts';
 import { AppBar, Dialog, Empty, Icon, LoadError, Loading } from './kit.tsx';
+import { describeCopy, MessMenuPage } from './MessMenu.tsx';
 import { STATUS_LABEL, trackingId } from './passInfo.ts';
 import { ProfileTab } from './ProfileTab.tsx';
 import { SoonBody } from './ResidentApp.tsx';
@@ -44,6 +45,14 @@ export function AndroidStaff() {
           element={
             <div className="m-app">
               <EditDetails />
+            </div>
+          }
+        />
+        <Route
+          path="menu"
+          element={
+            <div className="m-app">
+              <MessMenuPage office />
             </div>
           }
         />
@@ -107,6 +116,7 @@ function WebPage({ title, context, refresh }: { title: string; context: AdminOut
 
 function Dashboard({ summary }: { summary: AdminSummary | null }) {
   const { user } = useSession();
+  const menu = useResource<MenuStatus>('/admin/menu', 300_000).data;
   const n = (value: number | undefined) => value ?? '–';
   return (
     <>
@@ -128,6 +138,15 @@ function Dashboard({ summary }: { summary: AdminSummary | null }) {
           />
           <StatCard to="/history" icon="history" color="#2563EB" value={n(summary?.upcoming)} title="Pass History" sub="Approved, not out yet" />
           <StatCard to="/people" icon="group_outlined" color="#7C3AED" title="People" sub="Residents and staff" />
+          {menu && (
+            <StatCard
+              to="/menu"
+              icon="restaurant_menu_rounded"
+              color="#B45309"
+              title="Mess Menu"
+              sub={describeCopy(menu, Date.now()).bad ? 'Needs attention' : menu.updatedAt ? 'Updated daily' : 'Not copied yet'}
+            />
+          )}
         </div>
       </main>
     </>

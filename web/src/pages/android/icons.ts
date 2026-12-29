@@ -70,6 +70,8 @@ export const MATERIAL_ICONS = {
   delete_outline_rounded: 0xf696,
   cookie_outlined: 0xf05d3,
   radio_button_unchecked: 0xe504,
+  restaurant_menu_rounded: 0xf0107,
+  wifi_off_rounded: 0xf02bd,
 } as const;
 
 export type MaterialIcon = keyof typeof MATERIAL_ICONS;

@@ -73,6 +73,22 @@ Both Firebase files are in `.gitignore`. For another Supabase project, also chan
 `update app.settings set value = 'https://<project>.supabase.co/functions/v1/notify' where key = 'push_url';`
 If nothing arrives, look at the function's logs, then at `select * from net._http_response order by id desc limit 5;`.
 
+## Mess menu (copied from the original app)
+
+"Today's Mess" and the **Mess Menu** page (Android look) show the menu from the original app. When someone opens the
+app and the last copy is more than 20 hours old, the database calls the Edge Function
+[supabase/functions/menu](supabase/functions/menu/index.ts), which signs in to My Poshtell and saves the month's menu.
+
+1. **SQL Editor:** run `supabase/schema.sql` again.
+2. **Edge Functions:** deploy a function named `menu` with the contents of `supabase/functions/menu/index.ts`, and turn
+   off JWT verification in its settings (it only works with a one-time ticket from the database).
+3. **Edge Functions → Secrets:** add `MYPOSHTELL_ID` and `MYPOSHTELL_PASSWORD`, the login of a real My Poshtell account.
+   They are sent only to My Poshtell's server.
+4. Sign in as the office, open **Mess Menu** and press **Update now**. The line there says when the menu was copied, or
+   what went wrong. If a copy fails, the last one stays.
+
+To stop copying: `update app.settings set value = '' where key = 'menu_url';`, then delete the two secrets.
+
 ## Work on it
 
 ```sh
